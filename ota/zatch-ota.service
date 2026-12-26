@@ -1,0 +1,23 @@
+[Unit]
+Description=Zatch private HTTPS firmware update server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=zatch-ota
+Group=zatch-ota
+EnvironmentFile=/opt/zatch-ota/config.env
+ExecStart=/usr/bin/python3 /opt/zatch-ota/server.py --bind ${OTA_BIND} --image /var/lib/zatch-ota/firmware.bin --password-file /opt/zatch-ota/display.password --cert /opt/zatch-ota/server.crt --key /opt/zatch-ota/server.key
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

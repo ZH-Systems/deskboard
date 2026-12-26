@@ -8,7 +8,7 @@ A local-first desk controller for the Waveshare ESP32-S3-Touch-LCD-4.3 (800×480
 - Volatile inbox, unread counts, tap-to-read detail, notification banners, preview privacy, meeting mode and test notifications.
 - Configurable workstation macro buttons including volume, lock, Teams, Discord and approved local executable launches.
 - TLS MQTT with separate accounts and restricted topic ACLs.
-- Touch interface, clock, stale/offline states, manual screen sleep/wake, optional scheduled night sleep, and optional HTTPS OTA.
+- Touch interface, clock, stale/offline states, manual screen sleep/wake, optional scheduled night sleep, and approved, authenticated HTTPS OTA with boot rollback.
 - HTML simulator for evaluating the original touchscreen design without hardware.
 
 ## Architecture
@@ -84,7 +84,9 @@ Open **Zatch Bridge** from Start. Open the settings folder, copy `ca.crt` inside
 
 Click **Enable notifications**, accept the Windows access prompt, start the bridge, click Send test and verify the display. Teams and Discord must be configured to surface compatible notifications in Windows Notification Center. App-specific notifications that never reach Windows cannot be forwarded. The initial polling snapshot is discarded to avoid exposing old messages.
 
-The bridge runs while minimized; closing it stops it. Manually opening it and starting after sign-in is the initial supported workflow. Automatic startup is not configured.
+**Automatic startup (1.1.0+):** The MSIX registers Zatch Bridge as a Windows startup app, enabled by default unless disabled by the user or policy. A valid existing configuration starts the bridge automatically and minimizes the window. Previous notification consent is restored without a second prompt. Invalid/missing configuration remains visible for setup; explicit consent is still required the first time. Open Zatch Bridge again from Start to restore the running window rather than creating another MQTT client. Use the in-app startup button or Windows Settings > Apps > Startup to control launch at sign-in. Closing the window stops the bridge until the next launch/sign-in; minimizing keeps it running.
+
+To upgrade an existing installation, close Zatch Bridge, sign the newer MSIX with your existing trusted local signing certificate and install it using `Add-AppxPackage` (do not uninstall first). Package identity is unchanged, so local config and consent remain associated with the package. See [upgrade instructions](docs/updates.md).
 
 Example custom macro (an existing local executable; paths in JSON need escaped backslashes):
 
@@ -117,9 +119,11 @@ Replace COM5 with the correct port, or use /dev/ttyUSB0 on Linux. If flash mode 
 
 First boot must be tested against the acceptance checklist. If the display flickers, check board model and vendor timing before changing pixel clock.
 
-### Optional OTA
+### HTTPS OTA updates
 
-The two-slot partition table supports HTTPS OTA. Configure `ZATCH_OTA_URL` at initial flash with the fixed URL of your approved firmware app binary. Host the binary over HTTPS using a certificate issued by the same trusted CA and matching the server hostname. Never expose the endpoint publicly or allow untrusted parties write access. Verify each image by comparing hashes through a separate trusted channel. The user must initiate the update on the touchscreen. This is TLS-authenticated transport, not cryptographically enforced signed firmware, and automatic rollback is not configured.
+Install the private OTA service on the same Linux server as the MQTT broker, then migrate the device once via USB to the rollback-enabled bootloader. Subsequent builds use `tools/Publish-Firmware.ps1` to compile with your existing local credentials and securely publish the app binary over SSH. Use **Settings > Install firmware update** on the touchscreen. The device downloads over authenticated HTTPS on port 8443, verifies the image, rejects an identical build, and automatically restarts into the inactive slot. If the new application fails to boot/reconnect, the rollback-enabled bootloader can return to the previous valid slot. No public or CI-generated binary should be used with real devices.
+
+See [full installation, updates and recovery](docs/updates.md).
 
 ## Simulator
 
@@ -137,8 +141,9 @@ See [protocol](docs/protocol.md) and [hardware acceptance](docs/acceptance.md).
 
 ```bash
 python3 -m unittest discover -s linux/tests -v
-python3 -m compileall -q linux
-bash -n broker/bootstrap.sh linux/install.sh
+python3 -m unittest discover -s ota/tests -v
+python3 -m compileall -q linux ota
+bash -n broker/bootstrap.sh linux/install.sh ota/install.sh
 ```
 
 GitHub Actions builds Linux, ESP-IDF firmware and Windows/MSIX. Actual display boot/touch, real notification capture, and MQTT end-to-end require the target devices and configured credentials.

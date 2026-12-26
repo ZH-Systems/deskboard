@@ -22,8 +22,11 @@ config ZATCH_TIMEZONE
     string "POSIX time zone"
     default "EST5EDT,M3.2.0,M11.1.0"
 config ZATCH_OTA_URL
-    string "Optional HTTPS firmware URL (same trusted CA)"
+    string "HTTPS firmware URL override (blank = broker host port 8443)"
     default ""
+    help
+        Leave blank to use https://<broker host>:8443/firmware.bin.
+        The update server must use the broker CA and display credential.
 config ZATCH_NIGHT_SLEEP
     bool "Automatically turn display off at night when idle"
     default n

@@ -2,6 +2,7 @@
 #include "board.h"
 #include "lvgl.h"
 #include "esp_timer.h"
+#include "esp_app_desc.h"
 #include "sdkconfig.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,17 +194,19 @@ static void privacy(lv_event_t *e){(void)e;private_mode=!private_mode;if(toast){
 static void toggle_dnd(lv_event_t *e){(void)e;dnd=!dnd;if(dnd&&toast){lv_obj_del(toast);toast=NULL;}dirty=true;}
 static void wake(lv_event_t *e){(void)e;board_backlight(true);if(sleep_cover){lv_obj_del(sleep_cover);sleep_cover=NULL;}auto_sleep=false;}
 static void sleep_now(lv_event_t *e){(void)e;if(sleep_cover)return;if(toast){lv_obj_del(toast);toast=NULL;}sleep_cover=lv_btn_create(lv_scr_act());lv_obj_set_size(sleep_cover,800,480);lv_obj_set_pos(sleep_cover,0,0);lv_obj_set_style_bg_color(sleep_cover,lv_color_hex(0),0);lv_obj_add_event_cb(sleep_cover,wake,LV_EVENT_CLICKED,NULL);board_backlight(false);}
-static void ota_confirm(lv_event_t *e){const char *b=lv_msgbox_get_active_btn_text(lv_event_get_current_target(e));if(!b)return;if(!strcmp(b,"Update")){strcpy(message,start_ota()?"OTA started; device restarts if successful":"OTA unavailable or already running");}lv_msgbox_close(dialog);dialog=NULL;}
-static void ota(lv_event_t *e){(void)e;if(dialog)return;static const char *choices[]={"Cancel","Update",""};dialog=lv_msgbox_create(NULL,"Firmware update","Install the configured HTTPS firmware image?",choices,false);lv_obj_center(dialog);lv_obj_add_event_cb(dialog,ota_confirm,LV_EVENT_VALUE_CHANGED,NULL);}
+static void ota_confirm(lv_event_t *e){const char *b=lv_msgbox_get_active_btn_text(lv_event_get_current_target(e));if(!b)return;if(!strcmp(b,"Update")){strcpy(message,start_ota()?"OTA started; keep power connected":"OTA unavailable or already running");dirty=true;}lv_msgbox_close(dialog);dialog=NULL;}
+static void ota(lv_event_t *e){(void)e;if(dialog)return;static const char *choices[]={"Cancel","Update",""};dialog=lv_msgbox_create(NULL,"Firmware update","Install the approved firmware from your local update server?",choices,false);lv_obj_center(dialog);lv_obj_add_event_cb(dialog,ota_confirm,LV_EVENT_VALUE_CHANGED,NULL);}
 static void settings_page(void){
     label(body,"Privacy & display",10,12,740,F24,TEXT);
     button(body,private_mode?"Privacy: ON":"Privacy: OFF",8,55,360,60,privacy,NULL);
     button(body,dnd?"Meeting mode: ON":"Meeting mode: OFF",390,55,360,60,toggle_dnd,NULL);
     label(body,"Privacy hides message text. Meeting mode suppresses new message banners.",10,130,745,F16,MUTED);
     button(body,"Turn screen off",8,185,360,60,sleep_now,NULL);
-    button(body,"Check firmware update",390,185,360,60,ota,NULL);
-    label(body,"Tap anywhere to wake the display. OTA requires a preconfigured trusted HTTPS URL.",10,260,740,F16,MUTED);
-    label(body,"Messages stay in RAM. Rebooting clears the inbox.",10,310,740,F16,MUTED);
+    button(body,"Install firmware update",390,185,360,60,ota,NULL);
+    char version[80];snprintf(version,sizeof(version),"Firmware: %.31s",esp_app_get_description()->version);
+    label(body,version,10,254,740,F16,TEXT);
+    label(body,ota_status(),10,282,740,F16,MUTED);
+    label(body,"Restart clears the inbox. Tap anywhere to wake the display.",10,322,740,F16,MUTED);
 }
 static void render(void){
     if(dialog||sleep_cover||detail_overlay)return;
@@ -288,6 +291,13 @@ void dashboard_tick(bool broker,bool sync){
     text_changed(header_status,s);
     lv_obj_set_style_text_color(header_status,lv_color_hex(broker?GREEN:AMBER),0);
     if(sync){time_t now=time(NULL);struct tm t;localtime_r(&now,&t);strftime(s,sizeof(s),"%H:%M",&t);text_changed(clock_label,s);if(page==0&&now-last_refresh>=10){last_refresh=now;dirty=true;}}
+    const char *ota=ota_status();
+    static const char *last_ota;
+    if(ota!=last_ota){
+        if(last_ota)snprintf(message,sizeof(message),"%s",ota);
+        last_ota=ota;
+        if(page==4)dirty=true;
+    }
     text_changed(footer,message);
     char inbox_text[40];snprintf(inbox_text,sizeof(inbox_text),"Inbox (%u)",unread());text_changed(lv_obj_get_child(nav[1],0),inbox_text);
     if(dirty)render();

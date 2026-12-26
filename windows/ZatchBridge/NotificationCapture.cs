@@ -8,6 +8,19 @@ public sealed class NotificationCapture
     private readonly HashSet<string> seen=new();
     private bool seeded;
     public bool Enabled { get; private set; }
+    public string RestoreAccess()
+    {
+        try
+        {
+            listener=UserNotificationListener.Current;
+            var access=listener.GetAccessStatus();
+            Enabled=access==UserNotificationListenerAccessStatus.Allowed;
+            seeded=false;
+            seen.Clear();
+            return Enabled?"Notification access granted":$"Notification access: {access}";
+        }
+        catch(Exception ex){Enabled=false;return $"Notification access unavailable ({ex.GetType().Name}). Install the MSIX package.";}
+    }
     public async Task<string> RequestAccessAsync()
     {
         try

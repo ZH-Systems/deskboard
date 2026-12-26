@@ -2,15 +2,21 @@
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+ xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
- IgnorableNamespaces="uap uap3 rescap">
-  <Identity Name="Zatch.CommandCentre.Bridge" Publisher="CN=Zatch Local Development" Version="1.0.0.0" ProcessorArchitecture="x64"/>
+ IgnorableNamespaces="uap uap3 desktop rescap">
+  <Identity Name="Zatch.CommandCentre.Bridge" Publisher="CN=Zatch Local Development" Version="1.1.0.0" ProcessorArchitecture="x64"/>
   <Properties><DisplayName>Zatch Bridge</DisplayName><PublisherDisplayName>Zatch</PublisherDisplayName><Logo>Assets\StoreLogo.png</Logo></Properties>
   <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/></Dependencies>
   <Resources><Resource Language="en-us"/></Resources>
   <Applications>
     <Application Id="Bridge" Executable="ZatchBridge.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="Zatch Bridge" Description="Local notification and workstation bridge" BackgroundColor="#10151F" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png"/>
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="ZatchBridge.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="ZatchBridgeStartup" Enabled="true" DisplayName="Zatch Bridge"/>
+        </desktop:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities><rescap:Capability Name="runFullTrust"/><uap3:Capability Name="userNotificationListener"/><Capability Name="internetClient"/></Capabilities>

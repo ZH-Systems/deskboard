@@ -16,6 +16,8 @@
 #include "esp_system.h"
 #include "esp_https_ota.h"
 #include "esp_app_desc.h"
+#include "esp_ota_ops.h"
+#include "esp_timer.h"
 #include "mqtt_client.h"
 #include "lvgl.h"
 #include "board.h"
@@ -26,7 +28,9 @@
 static const char *TAG="zatch";
 extern const uint8_t ca_pem_start[] asm("_binary_ca_pem_start");
 static esp_mqtt_client_handle_t mqtt;
-static atomic_bool online=false, wifi_ready=false, ota_running=false;
+static atomic_bool online=false, wifi_ready=false;
+typedef enum { OTA_IDLE, OTA_CONNECTING, OTA_DOWNLOADING, OTA_VERIFYING, OTA_CURRENT, OTA_FAILED, OTA_RESTARTING } ota_state_t;
+static atomic_int ota_state=OTA_IDLE;
 static QueueHandle_t inbox;
 typedef struct { char host[12]; char kind[24]; char *body;} event_t;
 static char topic[128];
@@ -122,18 +126,73 @@ bool send_command(const char *host,const char *action,char *request_id,unsigned 
     int result=json?esp_mqtt_client_publish(mqtt,path,json,0,1,0):-1;
     free(json);cJSON_Delete(msg);return result>=0;
 }
+const char *ota_status(void){
+    switch(atomic_load(&ota_state)){
+        case OTA_CONNECTING:return "Connecting to update server...";
+        case OTA_DOWNLOADING:return "Downloading firmware. Keep power connected.";
+        case OTA_VERIFYING:return "Verifying firmware...";
+        case OTA_CURRENT:return "Firmware is already current.";
+        case OTA_FAILED:return "Update failed. Check server and serial log; retry safely.";
+        case OTA_RESTARTING:return "Update verified. Restarting...";
+        default:return "Ready to install an approved update.";
+    }
+}
 static void ota_task(void *unused){
     (void)unused;
-    esp_http_client_config_t http={.url=CONFIG_ZATCH_OTA_URL,.cert_pem=(const char*)ca_pem_start,.timeout_ms=15000,.disable_auto_redirect=true};
+    char url[256];
+    const char *configured=CONFIG_ZATCH_OTA_URL;
+    int len=configured[0]?snprintf(url,sizeof(url),"%s",configured):
+        snprintf(url,sizeof(url),"https://%s:8443/firmware.bin",CONFIG_ZATCH_BROKER_HOST);
+    esp_https_ota_handle_t handle=NULL;
+    esp_err_t err=ESP_ERR_INVALID_ARG;
+    if(len<0||(size_t)len>=sizeof(url)||strncmp(url,"https://",8))goto failed;
+    esp_http_client_config_t http={
+        .url=url,.cert_pem=(const char*)ca_pem_start,.timeout_ms=15000,.disable_auto_redirect=true,
+        .username="display",.password=CONFIG_ZATCH_BROKER_PASSWORD,.auth_type=HTTP_AUTH_TYPE_BASIC
+    };
     esp_https_ota_config_t cfg={.http_config=&http};
-    if(esp_https_ota(&cfg)==ESP_OK)esp_restart();
-    ESP_LOGE(TAG,"OTA failed");atomic_store(&ota_running,false);vTaskDelete(NULL);
+    err=esp_https_ota_begin(&cfg,&handle);
+    if(err!=ESP_OK)goto failed;
+    esp_app_desc_t incoming;
+    err=esp_https_ota_get_img_desc(handle,&incoming);
+    if(err!=ESP_OK)goto failed;
+    const esp_app_desc_t *running=esp_app_get_description();
+    if(memcmp(incoming.project_name,running->project_name,sizeof(incoming.project_name))){
+        err=ESP_ERR_INVALID_ARG;goto failed;
+    }
+    if(!memcmp(incoming.app_elf_sha256,running->app_elf_sha256,sizeof(incoming.app_elf_sha256))){
+        esp_https_ota_abort(handle);atomic_store(&ota_state,OTA_CURRENT);vTaskDelete(NULL);return;
+    }
+    atomic_store(&ota_state,OTA_DOWNLOADING);
+    do {err=esp_https_ota_perform(handle);} while(err==ESP_ERR_HTTPS_OTA_IN_PROGRESS);
+    if(err!=ESP_OK)goto failed;
+    if(!esp_https_ota_is_complete_data_received(handle)){err=ESP_FAIL;goto failed;}
+    atomic_store(&ota_state,OTA_VERIFYING);
+    err=esp_https_ota_finish(handle);handle=NULL; // finish always owns/frees the handle
+    if(err!=ESP_OK)goto failed;
+    atomic_store(&ota_state,OTA_RESTARTING);
+    vTaskDelay(pdMS_TO_TICKS(800));
+    esp_restart();
+failed:
+    if(handle)esp_https_ota_abort(handle);
+    ESP_LOGE(TAG,"OTA failed: %s",esp_err_to_name(err));
+    atomic_store(&ota_state,OTA_FAILED);vTaskDelete(NULL);
 }
 bool start_ota(void){
-    if(strncmp(CONFIG_ZATCH_OTA_URL,"https://",8)||!atomic_load(&wifi_ready)||atomic_exchange(&ota_running,true))return false;
-    if(xTaskCreate(ota_task,"ota",8192,NULL,4,NULL)!=pdPASS){atomic_store(&ota_running,false);return false;}
+    if(!atomic_load(&wifi_ready)||!clock_ok()||!CONFIG_ZATCH_BROKER_HOST[0]||!CONFIG_ZATCH_BROKER_PASSWORD[0])return false;
+    int state=atomic_load(&ota_state);
+    if(state==OTA_CONNECTING||state==OTA_DOWNLOADING||state==OTA_VERIFYING||state==OTA_RESTARTING)return false;
+    if(!atomic_compare_exchange_strong(&ota_state,&state,OTA_CONNECTING))return false;
+    if(xTaskCreate(ota_task,"ota",12288,NULL,4,NULL)!=pdPASS){atomic_store(&ota_state,OTA_FAILED);return false;}
     return true;
 }
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+static bool pending_verification(void){
+    esp_ota_img_states_t state;
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(),&state)==ESP_OK
+        && state==ESP_OTA_IMG_PENDING_VERIFY;
+}
+#endif
 void app_main(void){
     esp_err_t r=nvs_flash_init();
     if(r==ESP_ERR_NVS_NO_FREE_PAGES||r==ESP_ERR_NVS_NEW_VERSION_FOUND){ESP_ERROR_CHECK(nvs_flash_erase());r=nvs_flash_init();}
@@ -141,6 +200,10 @@ void app_main(void){
     inbox=xQueueCreate(24,sizeof(event_t));configASSERT(inbox);
     ESP_ERROR_CHECK(board_init());dashboard_init();
     xTaskCreate(network,"network",6144,NULL,5,NULL);
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    bool verify=pending_verification();
+    int64_t verification_deadline=esp_timer_get_time()+120000000;
+#endif
     while(1){
         event_t e;
         for(int count=0;count<6&&xQueueReceive(inbox,&e,0)==pdTRUE;count++){
@@ -148,6 +211,20 @@ void app_main(void){
             if(data){dashboard_update(e.host,e.kind,data);cJSON_Delete(data);}
         }
         dashboard_tick(atomic_load(&online),clock_ok());
+#if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+        // Confirm only after the board/UI initialize and authenticated MQTT reconnects.
+        if(verify&&atomic_load(&online)){
+            if(esp_ota_mark_app_valid_cancel_rollback()==ESP_OK){
+                verify=false;ESP_LOGI(TAG,"OTA boot verified");
+            }
+        }
+        if(verify&&esp_timer_get_time()>=verification_deadline){
+            ESP_LOGE(TAG,"New firmware could not reconnect; rolling back");
+            esp_err_t rollback=esp_ota_mark_app_invalid_rollback_and_reboot();
+            // If no valid previous image exists, keep the UI alive rather than reboot-loop.
+            ESP_LOGE(TAG,"Rollback unavailable: %s",esp_err_to_name(rollback));verify=false;
+        }
+#endif
         uint32_t wait=lv_timer_handler();if(wait>20)wait=20;if(wait<5)wait=5;
         vTaskDelay(pdMS_TO_TICKS(wait));
     }

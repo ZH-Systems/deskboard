@@ -1,0 +1,102 @@
+import base64
+import hashlib
+import http.client
+import ssl
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from publish import publish, validate, MAX_IMAGE
+from server import make_handler, PrivateHTTPServer
+
+
+def image_bytes():
+    data = bytearray(288)
+    data[0] = 0xe9
+    struct.pack_into("<H", data, 12, 9)
+    data[23] = 1
+    struct.pack_into("<I", data, 32, 0xabcd5432)
+    data[80:100] = b"zatch_command_centre"
+    return bytes(data) + hashlib.sha256(data).digest()
+
+
+class PublicationTests(unittest.TestCase):
+    def test_valid_image(self):
+        data = image_bytes()
+        self.assertEqual(validate(data), hashlib.sha256(data).hexdigest())
+
+    def test_rejected_image(self):
+        valid = image_bytes()
+        for idx in (0, 12, 23, 32, 80, 110, -1):
+            bad = bytearray(valid)
+            bad[idx] ^= 1
+            with self.subTest(idx=idx), self.assertRaises(ValueError):
+                validate(bad)
+        with self.assertRaises(ValueError):
+            validate(b"x" * (MAX_IMAGE + 1))
+
+    def test_atomic_publish(self):
+        with tempfile.TemporaryDirectory() as d:
+            source, target = Path(d)/"incoming.bin", Path(d)/"firmware.bin"
+            data = image_bytes()
+            source.write_bytes(data)
+            target.write_bytes(b"previous")
+            with self.assertRaises(ValueError):
+                publish(source, target, "bad")
+            self.assertEqual(target.read_bytes(), b"previous")
+            publish(source, target, hashlib.sha256(data).hexdigest())
+            self.assertEqual(target.read_bytes(), data)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+            self.assertEqual(set(Path(d).iterdir()), {source, target})
+
+
+class HttpsTests(unittest.TestCase):
+    def test_authentication_and_exact_endpoint(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            cert, key, image = root/"cert.pem", root/"key.pem", root/"firmware.bin"
+            subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+                            "-keyout",str(key),"-out",str(cert),"-subj","/CN=localhost",
+                            "-addext","subjectAltName=DNS:localhost"], check=True, capture_output=True)
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_cert_chain(cert, key)
+            trusted = ssl.create_default_context(cafile=str(cert))
+            auth = "Basic " + base64.b64encode(b"display:secret").decode()
+            data = image_bytes()
+            with PrivateHTTPServer(("127.0.0.1", 0), make_handler(image, "secret")) as server:
+                server.socket=ctx.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+                th=threading.Thread(target=server.serve_forever, daemon=True)
+                th.start()
+                def request(method="GET", path="/firmware.bin", authorization=auth, context=trusted):
+                    conn=http.client.HTTPSConnection("localhost", server.server_port, context=context, timeout=5)
+                    try:
+                        conn.request(method, path, headers={"Authorization":authorization})
+                        resp=conn.getresponse()
+                        return resp.status, resp.read(), resp.getheader("Content-Length")
+                    finally:
+                        conn.close()
+                try:
+                    self.assertEqual(request()[0], 404)
+                    image.write_bytes(data)
+                    self.assertEqual(request(authorization="")[0], 401)
+                    self.assertEqual(request(authorization="Basic invalid")[0], 401)
+                    self.assertEqual(request(path="/../key.pem")[0], 404)
+                    self.assertEqual(request(path="/firmware.bin?x=1")[0], 404)
+                    self.assertEqual(request(method="POST")[0], 501)
+                    self.assertEqual(request(), (200, data, str(len(data))))
+                    self.assertEqual(request(method="HEAD"), (200, b"", str(len(data))))
+                    with self.assertRaises(ssl.SSLCertVerificationError):
+                        request(context=ssl.create_default_context())
+                finally:
+                    server.shutdown()
+                    th.join()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using Windows.ApplicationModel;
 
 namespace ZatchBridge;
 public partial class MainWindow : Window
@@ -9,11 +10,13 @@ public partial class MainWindow : Window
     private Task? worker;
     private readonly NotificationCapture capture=new();
     private int total;
-    private bool closing;
+    private bool closing, allowClose;
+    private StartupTask? startupTask;
     public MainWindow()
     {
         InitializeComponent();
         try{Config.Ensure();ConfigPath.Text=Config.FilePath;}catch(Exception e){ConnectionStatus.Text=e.Message;}
+        Loaded+=async (_,_)=>await RefreshStartupAsync();
     }
     private void Status(string s)=>Dispatcher.InvokeAsync(()=>{ConnectionStatus.Text=s;ConnectionStatus.Foreground=new SolidColorBrush(s=="Connected"?Color.FromRgb(105,220,164):Color.FromRgb(255,198,107));});
     private void Count(int n)=>Dispatcher.InvokeAsync(()=>{total+=n;CountStatus.Text=$"Forwarded this session: {total}";});
@@ -22,16 +25,55 @@ public partial class MainWindow : Window
         if(bridge!=null){MessageBox.Show("Stop the bridge before changing notification access.");return;}
         NotificationStatus.Text=await capture.RequestAccessAsync();
     }
-    private void Start_Click(object sender,RoutedEventArgs e)
+    public void AutoStart()
     {
-        if(bridge!=null)return;
+        // A configured bridge starts without a prompt; first-time setup remains visible.
+        if(StartBridge(false))WindowState=WindowState.Minimized;
+    }
+    private bool StartBridge(bool showError)
+    {
+        if(bridge!=null)return true;
         try
         {
-            bridge=new Bridge(Config.Read(),capture,Status,Count);
+            var config=Config.Read();
+            NotificationStatus.Text=capture.RestoreAccess();
+            bridge=new Bridge(config,capture,Status,Count);
             StartButton.IsEnabled=false;StopButton.IsEnabled=true;
             worker=bridge.RunAsync();
+            return true;
         }
-        catch(Exception ex){MessageBox.Show(ex.Message,"Configuration error");}
+        catch(Exception ex)
+        {
+            ConnectionStatus.Text=ex.Message;
+            if(showError)MessageBox.Show(ex.Message,"Configuration error");
+            return false;
+        }
+    }
+    private void Start_Click(object sender,RoutedEventArgs e)=>StartBridge(true);
+
+    private async Task RefreshStartupAsync()
+    {
+        try
+        {
+            startupTask=await StartupTask.GetAsync("ZatchBridgeStartup");
+            StartupStatus.Text=$"Start at sign-in: {startupTask.State}";
+            StartupButton.IsEnabled=true;
+            StartupButton.Content=startupTask.State==StartupTaskState.Enabled?"Disable startup":"Enable startup";
+        }
+        catch { StartupStatus.Text="Startup control requires installed MSIX";StartupButton.IsEnabled=false; }
+    }
+    private async void Startup_Click(object sender,RoutedEventArgs e)
+    {
+        if(startupTask==null)return;
+        StartupButton.IsEnabled=false;
+        try
+        {
+            if(startupTask.State==StartupTaskState.Enabled)startupTask.Disable();
+            else if(startupTask.State==StartupTaskState.Disabled)await startupTask.RequestEnableAsync();
+            else MessageBox.Show("Manage startup permission in Windows Settings > Apps > Startup (or contact your administrator).");
+        }
+        catch(Exception ex){MessageBox.Show(ex.Message,"Startup setting");}
+        await RefreshStartupAsync();
     }
     private async Task StopAsync()
     {
@@ -51,8 +93,9 @@ public partial class MainWindow : Window
     private void Minimize_Click(object sender,RoutedEventArgs e)=>WindowState=WindowState.Minimized;
     protected override async void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if(closing){base.OnClosing(e);return;}
-        if(bridge!=null){e.Cancel=true;closing=true;await StopAsync();Close();return;}
+        if(allowClose){base.OnClosing(e);return;}
+        if(closing){e.Cancel=true;return;}
+        if(bridge!=null){e.Cancel=true;closing=true;await StopAsync();allowClose=true;Close();return;}
         base.OnClosing(e);
     }
 }

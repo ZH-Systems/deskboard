@@ -24,4 +24,10 @@ The firmware and MSIX must be verified on the actual hardware and signed-in Wind
 - [ ] Attempt unconfigured, expired and retained commands; they must not execute.
 - [ ] If Docker monitoring enabled, verify list and state; optionally authorize a disposable test container for restart. Never test against a live production service first.
 - [ ] Confirm stopping the Windows bridge or Linux agent updates the status indicator. Test reconnect.
-- [ ] Optionally configure HTTPS OTA and test a known build on a nonproduction device. OTA is not remote-triggered.
+- [ ] Update installed MSIX without uninstalling; verify local config and notification consent are intact.
+- [ ] Enable Zatch Bridge in Windows Startup apps, sign out/in, confirm bridge reconnects without manual start and new Discord/Teams toasts arrive. Open app from Start twice and verify only one bridge connects. Disable startup and confirm it stays disabled at next sign-in.
+- [ ] Install rollback-enabled bootloader via USB once. Publish the identical current binary, tap Settings > Install firmware update, and confirm "Firmware is already current" without reboot.
+- [ ] Publish a different locally configured build, tap Install firmware update, verify version changes and broker reconnects. Retry with the same image to test no-op.
+- [ ] Stop HTTPS service during transfer; prior firmware must continue running and Settings must show failure. Start service and retry.
+- [ ] On a spare device, test a bootable image that cannot connect to MQTT; after two minutes of failed verification, it should rollback. A crash/reset before verification should also trigger rollback. Keep USB recovery available.
+- [ ] Confirm an unauthenticated HTTPS request gets 401 and only the exact firmware URL is served. OTA requires physical touchscreen confirmation; it is not MQTT-triggered.

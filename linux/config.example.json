@@ -1,0 +1,11 @@
+{
+  "broker": "192.168.1.100",
+  "port": 8883,
+  "username": "linux",
+  "password": "REPLACE_ME",
+  "ca_file": "/opt/zatch/ca.crt",
+  "interval_seconds": 5,
+  "docker_enabled": false,
+  "docker_restart_allowlist": [],
+  "health_checks": []
+}

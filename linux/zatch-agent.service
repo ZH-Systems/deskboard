@@ -1,0 +1,18 @@
+[Unit]
+Description=Zatch local monitoring agent
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=zatch
+Group=zatch
+WorkingDirectory=/opt/zatch
+ExecStart=/opt/zatch/.venv/bin/python /opt/zatch/agent.py --config /opt/zatch/config.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target

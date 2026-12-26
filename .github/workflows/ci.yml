@@ -1,0 +1,51 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r linux/requirements.txt
+      - run: python -m unittest discover -s linux/tests -v
+      - run: python -m compileall -q linux
+      - run: bash -n broker/bootstrap.sh linux/install.sh
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.3.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable build-only CA
+        run: openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/test-ca.key -out firmware/main/ca.pem -days 1 -subj /CN=CI-only
+      - name: Compile firmware
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          cd firmware
+          idf.py set-target esp32s3
+          idf.py build
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: dotnet build windows/ZatchBridge/ZatchBridge.csproj -c Release
+      - run: python windows/packaging/make-assets.py windows/out/Assets
+      - name: MSIX package (unsigned)
+        shell: pwsh
+        run: ./windows/packaging/Build-MSIX.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-msix
+          path: windows/out/*.msix

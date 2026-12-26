@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zatch Command Centre - Simulator</title>
+<style>
+:root{color-scheme:dark;--bg:#10151f;--panel:#1b2534;--text:#e5edf7;--muted:#9baec3;--cyan:#62c7ed;--green:#69dca4;--amber:#ffc66b}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#080b12;font:16px system-ui,sans-serif;color:var(--text)}
+main{width:min(96vw,800px);padding:12px;background:var(--bg);border-radius:16px;box-shadow:0 24px 90px #0009}
+header{height:42px;display:flex;align-items:center;justify-content:space-between;gap:12px}header strong{font-size:clamp(15px,2.6vw,23px)}
+#conn{color:var(--green);font-size:12px;letter-spacing:.06em}#clock{font-variant-numeric:tabular-nums}
+#view{height:354px;overflow:auto;scrollbar-color:#34465e transparent;padding:8px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.panel{background:var(--panel);border-radius:12px;padding:14px}
+h2{font-size:20px;margin:0 0 12px}h3{font-size:16px;margin:0}.muted,small{color:var(--muted)}.live{color:var(--green);font-size:12px;font-weight:700}.stats{display:grid;grid-template-columns:1fr 1fr;gap:18px 14px}.metric{display:flex;justify-content:space-between;gap:5px}.track{height:7px;background:#34465e;border-radius:8px;margin-top:7px;overflow:hidden}.fill{height:100%;background:var(--cyan);border-radius:8px}
+button{font:inherit;border:0;background:#293b50;border-radius:9px;color:inherit;padding:10px;cursor:pointer;min-height:40px}button:hover{background:#35506b}button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}nav{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}nav button{font-size:14px;min-width:0}nav .active{background:#255e77}.footer{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;height:25px;color:var(--muted);font-size:13px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}.notice{margin-bottom:8px}.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.actions button{min-height:58px}.service{display:flex;justify-content:space-between;align-items:center;margin:8px 0}.control{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.simulation{margin-top:12px;font-size:13px;color:#90a6be}.simulation button{font-size:13px;min-height:32px}dialog{border:1px solid #34465e;background:#1b2534;border-radius:12px;color:var(--text);max-width:90vw;width:360px}dialog::backdrop{background:#0009}
+@media(max-width:540px){main{width:100%;border-radius:0;padding:8px}.grid{grid-template-columns:1fr}.stats{gap:12px}.actions{grid-template-columns:1fr 1fr}nav button{font-size:11px;padding:6px}#view{height:60vh}}
+</style>
+</head>
+<body><div><main>
+<header><strong>ZATCH / COMMAND CENTRE</strong><span id="conn">● CONNECTED</span><span id="clock">--:--</span></header>
+<section id="view"></section><div class="footer" id="footer" aria-live="polite">Broker connected (simulated)</div>
+<nav id="nav"></nav></main>
+<div class="simulation">Simulator only, no device, broker or message accounts are connected.
+<div class="control"><button id="testTeams">Simulate Teams</button><button id="testDiscord">Simulate Discord</button><button id="toggleConnection">Toggle connection</button></div></div></div>
+<dialog id="confirm"><h2>Confirm action</h2><p id="confirmText"></p><div class="row"><button id="cancel">Cancel</button><button id="run">Run</button></div></dialog>
+<script>
+const tabs=['Overview','Inbox','Actions','Services','Settings'];
+const state={page:'Overview',privacy:true,dnd:false,connected:true,notices:[],pending:null,
+ hosts:[{name:'Workstation',cpu:24,ram:61,disk:48,gpu:38,rx:2.3,tx:.6,temp:49},{name:'Linux server',cpu:12,ram:43,disk:72,gpu:null,rx:1.1,tx:.4,temp:45}],
+ actions:[{name:'Workstation',list:['Lock PC','Toggle mute','Volume +','Volume -','Open Teams','Open Discord']},{name:'Linux server',list:['Refresh metrics','Restart demo-container']}],
+ services:['Supabase','Caddy','n8n','Uptime Kuma','Nextcloud','Keycloak']};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const unread=()=>state.notices.filter(x=>x.unread).length;
+function status(t){$('#footer').textContent=t}
+function render(){
+ const el=$('#view'),scroll=el.scrollTop;
+ $('#conn').textContent=state.connected?'● CONNECTED':'● OFFLINE';$('#conn').style.color=state.connected?'var(--green)':'var(--amber)';
+ $('#nav').innerHTML=tabs.map(t=>`<button class="${t===state.page?'active':''}" data-tab="${t}">${t==='Inbox'?'Inbox ('+unread()+')':t}</button>`).join('');
+ let html='';
+ if(state.page==='Overview'){
+  html='<div class="grid">'+state.hosts.map(h=>`<section class="panel"><div class="row"><h2>${h.name}</h2><span class="live">${state.connected?'LIVE':'OFFLINE'}</span></div><div class="stats">${['cpu','ram','disk','gpu'].map(k=>{let p=state.connected?h[k]:null;return `<div><div class="metric"><span>${k.toUpperCase()}</span><strong>${p===null?'--':p+'%'}</strong></div><div class="track"><div class="fill" style="width:${p??0}%"></div></div></div>`}).join('')}</div><p class="muted"><small>${state.connected?`RX ${h.rx} MB/s · TX ${h.tx} MB/s · ${h.temp}°C`:'Waiting for fresh metrics'}</small></p></section>`).join('')+'</div>';
+  html+=`<section class="panel" style="margin-top:12px"><h2>${unread()} unread notifications</h2><div class="muted">${state.notices.length?'Latest: '+esc(state.notices[0].app):'No notifications received'}</div>${state.notices.length&&!state.privacy?'<p>'+esc(state.notices[0].title)+'</p>':''}</section>`;
+ }else if(state.page==='Inbox'){
+  html=`<div class="row"><h2>${unread()} unread / ${state.notices.length} stored locally</h2><div class="control"><button data-action="read">Mark all read</button><button data-action="clear">Clear inbox</button></div></div>`;
+  html+=state.notices.length?state.notices.map(n=>`<article class="panel notice"><div class="row"><strong style="color:var(--cyan)">${n.unread?'NEW · ':''}${esc(n.app)}</strong><small>${esc(n.time)}</small></div><h3 style="margin-top:8px">${state.privacy?'Preview hidden in privacy mode':esc(n.title)}</h3><small>${state.privacy?'':esc(n.body)}</small></article>`).join(''):'<p class="muted">No notifications received yet.</p>';
+ }else if(state.page==='Actions'){
+  html=state.actions.map(h=>`<h2 style="margin-top:8px">${h.name}</h2><div class="actions">${h.list.map(a=>`<button data-macro="${esc(a)}" ${state.connected?'':'disabled'}>${esc(a)}</button>`).join('')}</div>`).join('');
+ }else if(state.page==='Services'){
+  html='<h2>Linux containers</h2>'+state.services.map(s=>`<div class="panel service"><strong>${esc(s)}</strong><span class="live">${state.connected?'Running':'Unknown'}</span></div>`).join('');
+ }else{
+  html=`<h2>Privacy &amp; display</h2><div class="grid"><button data-action="privacy">Privacy: ${state.privacy?'ON':'OFF'}</button><button data-action="dnd">Meeting mode: ${state.dnd?'ON':'OFF'}</button><button data-action="sleep">Turn screen off</button><button data-action="ota">Check firmware update</button></div><p class="muted">Privacy hides previews. Meeting mode suppresses incoming notification banners. Inbox contents remain in memory.</p>`;
+ }
+ el.innerHTML=html;el.scrollTop=scroll;
+}
+function notice(app,title,body){state.notices.unshift({app,title,body,unread:true,time:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})});state.notices=state.notices.slice(0,30);if(!state.dnd)status('New notification: '+app);render()}
+$('#nav').addEventListener('click',e=>{const t=e.target.dataset.tab;if(t){state.page=t;$('#view').scrollTop=0;render()}});
+$('#view').addEventListener('click',e=>{let a=e.target.dataset.action,m=e.target.dataset.macro;if(a==='read')state.notices.forEach(n=>n.unread=false);if(a==='clear')state.notices=[];if(a==='privacy')state.privacy=!state.privacy;if(a==='dnd')state.dnd=!state.dnd;if(a==='ota')status('OTA simulation only');if(a==='sleep'){const cover=document.createElement('button');cover.style='position:fixed;inset:0;background:#000;width:100%;height:100%;z-index:9';cover.textContent='Tap to wake';document.body.append(cover);cover.onclick=()=>cover.remove()}if(m&&state.connected){state.pending=m;$('#confirmText').textContent=m;$('#confirm').showModal()}render()});
+$('#cancel').onclick=()=>{$('#confirm').close();state.pending=null};
+$('#run').onclick=()=>{status('Simulated success: '+state.pending);$('#confirm').close();state.pending=null};
+$('#testTeams').onclick=()=>notice('Microsoft Teams','Migration team','A new message appeared in your workspace.');
+$('#testDiscord').onclick=()=>notice('Discord','TangleCrew','A new direct message was received.');
+$('#toggleConnection').onclick=()=>{state.connected=!state.connected;status(state.connected?'Broker connected (simulated)':'Broker disconnected (simulated)');render()};
+function clock(){$('#clock').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}clock();setInterval(clock,1000);render();
+</script></body></html>

@@ -1,0 +1,20 @@
+{
+  "broker": "192.168.1.100",
+  "port": 8883,
+  "username": "windows",
+  "password": "REPLACE_ME",
+  "caFile": "ca.crt",
+  "intervalSeconds": 5,
+  "forwardNotifications": true,
+  "includeMessageBody": false,
+  "allowedApps": ["Teams", "Discord"],
+  "requiredKeywords": [],
+  "macros": [
+    { "id": "lock", "label": "Lock PC", "kind": "builtin", "target": "lock", "confirm": true },
+    { "id": "mute", "label": "Toggle mute", "kind": "builtin", "target": "mute", "confirm": false },
+    { "id": "volumeup", "label": "Volume +", "kind": "builtin", "target": "volumeup", "confirm": false },
+    { "id": "volumedown", "label": "Volume -", "kind": "builtin", "target": "volumedown", "confirm": false },
+    { "id": "teams", "label": "Open Teams", "kind": "uri", "target": "msteams:", "confirm": false },
+    { "id": "discord", "label": "Open Discord", "kind": "uri", "target": "discord:", "confirm": false }
+  ]
+}

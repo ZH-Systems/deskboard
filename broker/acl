@@ -1,0 +1,25 @@
+user display
+topic read zatch/v1/agents/+/status
+topic read zatch/v1/agents/+/metrics
+topic read zatch/v1/agents/+/services
+topic read zatch/v1/agents/+/actions
+topic read zatch/v1/agents/+/notifications
+topic read zatch/v1/agents/+/results
+topic write zatch/v1/agents/windows/commands
+topic write zatch/v1/agents/linux/commands
+
+user windows
+topic write zatch/v1/agents/windows/status
+topic write zatch/v1/agents/windows/metrics
+topic write zatch/v1/agents/windows/actions
+topic write zatch/v1/agents/windows/notifications
+topic write zatch/v1/agents/windows/results
+topic read zatch/v1/agents/windows/commands
+
+user linux
+topic write zatch/v1/agents/linux/status
+topic write zatch/v1/agents/linux/metrics
+topic write zatch/v1/agents/linux/services
+topic write zatch/v1/agents/linux/actions
+topic write zatch/v1/agents/linux/results
+topic read zatch/v1/agents/linux/commands

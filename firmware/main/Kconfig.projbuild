@@ -1,0 +1,45 @@
+menu "Zatch Command Centre"
+config ZATCH_WIFI_SSID
+    string "Wi-Fi SSID"
+    default ""
+config ZATCH_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+config ZATCH_BROKER_HOST
+    string "MQTT DNS name or IP (must match certificate SAN)"
+    default ""
+config ZATCH_BROKER_PORT
+    int "MQTT TLS port"
+    default 8883
+    range 1 65535
+config ZATCH_BROKER_PASSWORD
+    string "MQTT display account password"
+    default ""
+config ZATCH_NTP_SERVER
+    string "NTP server"
+    default "pool.ntp.org"
+config ZATCH_TIMEZONE
+    string "POSIX time zone"
+    default "EST5EDT,M3.2.0,M11.1.0"
+config ZATCH_OTA_URL
+    string "Optional HTTPS firmware URL (same trusted CA)"
+    default ""
+config ZATCH_NIGHT_SLEEP
+    bool "Automatically turn display off at night when idle"
+    default n
+config ZATCH_SLEEP_START
+    int "Night mode starts (hour 0-23)"
+    default 22
+    range 0 23
+    depends on ZATCH_NIGHT_SLEEP
+config ZATCH_SLEEP_END
+    int "Night mode ends (hour 0-23)"
+    default 7
+    range 0 23
+    depends on ZATCH_NIGHT_SLEEP
+config ZATCH_SLEEP_IDLE
+    int "Minutes of inactivity before display off"
+    default 10
+    range 1 120
+    depends on ZATCH_NIGHT_SLEEP
+endmenu

@@ -1,0 +1,16 @@
+services:
+  mqtt:
+    image: eclipse-mosquitto:2.0.22
+    restart: unless-stopped
+    ports:
+      - "${MQTT_BIND:-127.0.0.1}:8883:8883"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./acl:/mosquitto/config/acl:ro
+      - ./secrets/ca.crt:/mosquitto/secrets/ca.crt:ro
+      - ./secrets/server.crt:/mosquitto/secrets/server.crt:ro
+      - ./secrets/server.key:/mosquitto/secrets/server.key:ro
+      - ./secrets/passwords:/mosquitto/secrets/passwords:ro
+      - mqtt-data:/mosquitto/data
+volumes:
+  mqtt-data:

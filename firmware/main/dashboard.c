@@ -75,7 +75,10 @@ static lv_obj_t *button(lv_obj_t *parent,const char *s,int x,int y,int w,int h,l
     lv_obj_set_style_bg_color(o,lv_color_hex(0x293b50),0);lv_obj_set_style_radius(o,9,0);lv_obj_set_style_shadow_width(o,0,0);
     lv_obj_t *l=lv_label_create(o);lv_label_set_text(l,s);lv_obj_set_width(l,w-12);lv_label_set_long_mode(l,LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);lv_obj_set_style_text_font(l,F16,0);lv_obj_set_style_text_color(l,lv_color_hex(TEXT),0);lv_obj_center(l);
-    if(cb)lv_obj_add_event_cb(o,cb,LV_EVENT_CLICKED,arg);return o;
+    if(cb) {
+        lv_obj_add_event_cb(o,cb,LV_EVENT_CLICKED,arg);
+    }
+    return o;
 }
 static bool fresh(int host){return connected&&hosts[host].online&&hosts[host].metrics&&clock_ready&&time(NULL)-hosts[host].ts<25&&time(NULL)-hosts[host].ts>=-10;}
 static bool eligible(int host){return fresh(host);}

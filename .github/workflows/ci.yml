@@ -40,7 +40,11 @@ jobs:
         run: docker compose -f broker/compose.yaml down -v
   firmware:
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.3.3
+    strategy:
+      fail-fast: false
+      matrix:
+        idf: [v5.3.3, v5.5.7]
+    container: espressif/idf:${{ matrix.idf }}
     steps:
       - uses: actions/checkout@v4
       - name: Generate disposable build-only CA

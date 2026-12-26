@@ -98,7 +98,7 @@ For a PowerShell script use your local absolute PowerShell executable path and f
 
 The firmware targets the **Waveshare ESP32-S3-Touch-LCD-4.3** with 16 MB flash, 8 MB octal PSRAM, ST7262 RGB LCD, GT911 touch and CH422G I/O expander. Confirm the exact model on the box/PCB. Other variants may have different timing or pin assignments. Sources: [manufacturer pinout](https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-4.3), [display reference](https://docs.waveshare.com/ESP32-S3-Touch-LCD-4.3/Instructions-For-Use).
 
-Install ESP-IDF 5.3 or 5.4, activate the ESP-IDF command environment, and copy the CA PEM file to `firmware/main/ca.pem`. On Windows use ESP-IDF PowerShell and Copy-Item; on Linux use cp. Then:
+Install ESP-IDF 5.3, 5.4 or 5.5 (CI targets 5.3.3 and 5.5.7), activate the ESP-IDF command environment, and copy the CA PEM file to `firmware/main/ca.pem`. On Windows use ESP-IDF PowerShell and Copy-Item; on Linux use cp. Then:
 
 ```bash
 cd firmware

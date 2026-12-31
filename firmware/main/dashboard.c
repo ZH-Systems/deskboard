@@ -1,6 +1,7 @@
 #include "dashboard.h"
 #include "board.h"
 #include "desk_clock.h"
+#include "clock_font.h"
 #include "lvgl.h"
 #include "esp_timer.h"
 #include "esp_app_desc.h"
@@ -14,14 +15,25 @@
 #define MAX_NOTICES 30
 #define MAX_ACTIONS 20
 #define MAX_SERVICES 32
-#define BG 0x0c1420
-#define PANEL 0x162333
-#define BORDER 0x2b3e50
-#define TEXT 0xf0f6fc
-#define MUTED 0x90a6b9
-#define BLUE 0x5ad5f3
-#define GREEN 0x62e5b2
-#define AMBER 0xffc66b
+// Warm graphite, soft lavender for actions, and semantic status colors.
+#define BG 0x161719
+#define PANEL 0x252729
+#define BORDER 0x404345
+#define TEXT 0xf9f5ed
+#define MUTED 0xbfc3c0
+#define ACCENT 0xcbbaff
+#define GREEN 0x87e2af
+#define AMBER 0xffc36d
+#define BUTTON_BG 0x36383d
+#define BUTTON_PRESSED 0x514765
+#define BUTTON_DISABLED 0x2b2d30
+#define NAV_SELECTED 0x514365
+#define NAV_IDLE 0x2c2e31
+#define METRIC_TRACK 0x45464b
+#define TOAST_BG 0x383044
+#define EASTERN_COLOR 0xffd59a
+#define BC_COLOR 0xb2efce
+#define ALBERTA_COLOR 0xcbc8ff
 #define CLOCK_IDLE_MS 60000
 #if LV_FONT_MONTSERRAT_24
 #define F24 &lv_font_montserrat_24
@@ -64,9 +76,7 @@ typedef struct {
 static overview_view_t overview_views[2];
 static lv_obj_t *overview_unread,*overview_latest,*overview_preview;
 typedef struct {
-    lv_obj_t *segments[4][7],*ampm,*zone,*date;
-    int masks[4];
-    uint32_t color;
+    lv_obj_t *digits,*ampm,*zone,*date;
 } world_clock_view_t;
 static world_clock_view_t world_views[DESK_CLOCK_COUNT];
 static action_t rendered_actions[2][MAX_ACTIONS];
@@ -100,9 +110,9 @@ static lv_obj_t *panel(lv_obj_t *parent,int x,int y,int w,int h){
 }
 static lv_obj_t *button(lv_obj_t *parent,const char *s,int x,int y,int w,int h,lv_event_cb_t cb,void *arg){
     lv_obj_t *o=lv_btn_create(parent);lv_obj_set_pos(o,x,y);lv_obj_set_size(o,w,h);
-    lv_obj_set_style_bg_color(o,lv_color_hex(0x25384b),0);
-    lv_obj_set_style_bg_color(o,lv_color_hex(0x35758e),LV_STATE_PRESSED);
-    lv_obj_set_style_bg_color(o,lv_color_hex(0x192635),LV_STATE_DISABLED);
+    lv_obj_set_style_bg_color(o,lv_color_hex(BUTTON_BG),0);
+    lv_obj_set_style_bg_color(o,lv_color_hex(BUTTON_PRESSED),LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(o,lv_color_hex(BUTTON_DISABLED),LV_STATE_DISABLED);
     lv_obj_set_style_radius(o,10,0);lv_obj_set_style_shadow_width(o,0,0);
     lv_obj_set_style_border_width(o,1,0);lv_obj_set_style_border_color(o,lv_color_hex(BORDER),0);
     lv_obj_t *l=lv_label_create(o);lv_label_set_text(l,s);lv_obj_set_width(l,w-12);lv_label_set_long_mode(l,LV_LABEL_LONG_DOT);
@@ -119,8 +129,8 @@ static void build_metric(overview_view_t *view, lv_obj_t *p,int index,const char
     view->value[index]=label(p,"--",x,y+19,164,F20,TEXT);
     lv_obj_t *bar=lv_bar_create(p);view->bar[index]=bar;
     lv_obj_set_pos(bar,x,y+46);lv_obj_set_size(bar,158,6);
-    lv_obj_set_style_bg_color(bar,lv_color_hex(0x31445a),0);
-    lv_obj_set_style_bg_color(bar,lv_color_hex(BLUE),LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(bar,lv_color_hex(METRIC_TRACK),0);
+    lv_obj_set_style_bg_color(bar,lv_color_hex(ACCENT),LV_PART_INDICATOR);
     lv_bar_set_value(bar,0,LV_ANIM_OFF);view->high[index]=false;
 }
 static void overview_refresh(void){
@@ -143,7 +153,7 @@ static void overview_refresh(void){
             if(lv_bar_get_value(view->bar[j])!=percent)lv_bar_set_value(view->bar[j],percent,LV_ANIM_OFF);
             bool high=v>90;
             if(high!=view->high[j]){
-                lv_obj_set_style_bg_color(view->bar[j],lv_color_hex(high?AMBER:BLUE),LV_PART_INDICATOR);
+                lv_obj_set_style_bg_color(view->bar[j],lv_color_hex(high?AMBER:ACCENT),LV_PART_INDICATOR);
                 view->high[j]=high;
             }
         }
@@ -195,8 +205,8 @@ static void open_detail(lv_event_t *e){
     if(!n){data_dirty=true;return;}
     n->unread=false;data_dirty=true;overview_dirty=true;
     detail_overlay=panel(lv_scr_act(),18,18,764,444);
-    lv_obj_set_style_border_width(detail_overlay,1,0);lv_obj_set_style_border_color(detail_overlay,lv_color_hex(0x43556b),0);
-    label(detail_overlay,n->app,22,18,590,F24,BLUE);
+    lv_obj_set_style_border_width(detail_overlay,1,0);lv_obj_set_style_border_color(detail_overlay,lv_color_hex(BORDER),0);
+    label(detail_overlay,n->app,22,18,590,F24,ACCENT);
     button(detail_overlay,"Close",620,10,122,44,close_detail,NULL);
     lv_obj_t *scroll=lv_obj_create(detail_overlay);lv_obj_set_pos(scroll,20,69);lv_obj_set_size(scroll,724,353);
     lv_obj_set_style_bg_opa(scroll,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(scroll,0,0);lv_obj_set_style_pad_all(scroll,0,0);
@@ -214,7 +224,7 @@ static void inbox_page(void){
         snprintf(rendered_notice_ids[i],sizeof(rendered_notice_ids[i]),"%s",n->id);
         lv_obj_add_flag(p,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(p,open_detail,LV_EVENT_CLICKED,rendered_notice_ids[i]);
         snprintf(s,sizeof(s),"%s%s",n->unread?"NEW  ":"",n->app);
-        label(p,s,12,8,585,F16,n->unread?BLUE:MUTED);
+        label(p,s,12,8,585,F16,n->unread?ACCENT:MUTED);
         if(n->ts>0){struct tm t;localtime_r(&n->ts,&t);desk_clock_format_12(&t,s,sizeof(s));
             lv_obj_t *timestamp=label(p,s,606,8,136,F16,MUTED);
             lv_obj_set_style_text_align(timestamp,LV_TEXT_ALIGN_RIGHT,0);}
@@ -294,67 +304,43 @@ static void services_page(void){
         lv_obj_set_style_text_align(state,LV_TEXT_ALIGN_RIGHT,0);
     }
 }
-static lv_obj_t *clock_block(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,int radius){
-    lv_obj_t *o=panel(parent,x,y,w,h);
-    lv_obj_clear_flag(o,LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(o,lv_color_hex(color),0);
-    lv_obj_set_style_border_width(o,0,0);lv_obj_set_style_radius(o,radius,0);return o;
-}
-static void make_digit(world_clock_view_t *v,lv_obj_t *p,int index,int x,int y,int w,int h){
-    int t=w/6, half=h/2, gap=3, vertical=half-t-2*gap;
-    uint32_t dim=0x273b4d;
-    v->segments[index][0]=clock_block(p,x+t,y,w-2*t,t,dim,t/2);
-    v->segments[index][1]=clock_block(p,x+w-t,y+t+gap,t,vertical,dim,t/2);
-    v->segments[index][2]=clock_block(p,x+w-t,y+half+t/2+gap,t,vertical,dim,t/2);
-    v->segments[index][3]=clock_block(p,x+t,y+h-t,w-2*t,t,dim,t/2);
-    v->segments[index][4]=clock_block(p,x,y+half+t/2+gap,t,vertical,dim,t/2);
-    v->segments[index][5]=clock_block(p,x,y+t+gap,t,vertical,dim,t/2);
-    v->segments[index][6]=clock_block(p,x+t,y+half-t/2,w-2*t,t,dim,t/2);
-    v->masks[index]=-1;
-}
-static void set_digit(world_clock_view_t *v,int index,int mask){
-    if(v->masks[index]==mask)return;
-    for(int j=0;j<7;j++){
-        bool on=(mask&(1<<j))!=0;
-        bool was_on=v->masks[index]>=0&&(v->masks[index]&(1<<j))!=0;
-        if(on!=was_on||v->masks[index]<0)
-            lv_obj_set_style_bg_color(v->segments[index][j],lv_color_hex(on?v->color:0x273b4d),0);
-    }
-    v->masks[index]=mask;
-}
-static void make_world_card(lv_obj_t *parent,desk_zone_t zone,const char *title,int x,int y,int w,int h,bool hero){
+// Three full-width rows let every region use the same large numeral font.
+static void make_world_card(lv_obj_t *parent,desk_zone_t zone,const char *title,int y,uint32_t color){
     world_clock_view_t *v=&world_views[zone];
-    v->color=hero?BLUE:TEXT;
-    lv_obj_t *p=panel(parent,x,y,w,h);lv_obj_clear_flag(p,LV_OBJ_FLAG_CLICKABLE);
-    label(p,title,16,10,w-110,hero?F24:F20,TEXT);
-    v->zone=label(p,"",w-82,13,64,F16,hero?BLUE:MUTED);
-    lv_obj_set_style_text_align(v->zone,LV_TEXT_ALIGN_RIGHT,0);
-    int dw=hero?90:39,dh=hero?116:64,dx=hero?125:48,dy=hero?51:46,space=hero?12:6;
-    for(int i=0;i<4;i++){
-        if(i==2){
-            int dot=hero?10:6;
-            clock_block(p,dx,dy+dh/3,dot,dot,v->color,dot/2);
-            clock_block(p,dx,dy+2*dh/3,dot,dot,v->color,dot/2);
-            dx+=dot+space;
-        }
-        make_digit(v,p,i,dx,dy,dw,dh);dx+=dw+space;
-    }
-    v->ampm=label(p,"",dx+6,dy+dh/2-8,70,hero?F24:F16,hero?BLUE:MUTED);
-    v->date=label(p,"",18,hero?176:120,w-38,F16,MUTED);
+    lv_obj_t *p=panel(parent,12,y,776,120);
+    lv_obj_clear_flag(p,LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *stripe=panel(p,7,13,5,92);
+    lv_obj_clear_flag(stripe,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(stripe,lv_color_hex(color),0);
+    lv_obj_set_style_border_width(stripe,0,0);
+    lv_obj_set_style_radius(stripe,3,0);
+
+    label(p,title,24,18,272,F24,TEXT);
+    v->zone=label(p,"",24,51,270,F20,color);
+    v->date=label(p,"",24,82,270,F16,MUTED);
+
+    // Right alignment keeps the colon and minutes in the same position when
+    // the hour changes from one to two digits. No ghost/unused segments.
+    v->digits=label(p,"--:--",292,10,358,&desk_clock_font,color);
+    lv_label_set_long_mode(v->digits,LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(v->digits,LV_TEXT_ALIGN_RIGHT,0);
+    lv_obj_set_style_text_letter_space(v->digits,2,0);
+    v->ampm=label(p,"",664,55,92,F24,color);
 }
 static void idle_refresh(time_t now,bool sync){
-    static const int masks[]={0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
     for(int i=0;i<DESK_CLOCK_COUNT;i++){
         world_clock_view_t *v=&world_views[i];desk_clock_t value;
         if(sync&&desk_clock_local(now,(desk_zone_t)i,&value)){
-            int hour=value.local.tm_hour%12;if(!hour)hour=12;
-            set_digit(v,0,hour>=10?masks[hour/10]:0);set_digit(v,1,masks[hour%10]);
-            set_digit(v,2,masks[value.local.tm_min/10]);set_digit(v,3,masks[value.local.tm_min%10]);
-            text_changed(v->ampm,value.local.tm_hour<12?"AM":"PM");
+            char formatted[16];
+            desk_clock_format_12(&value.local,formatted,sizeof(formatted));
+            char *ampm=strchr(formatted,' ');
+            if(ampm){*ampm++='\0';text_changed(v->ampm,ampm);}
+            text_changed(v->digits,formatted);
             text_changed(v->zone,value.abbreviation);
             char date[64];strftime(date,sizeof(date),"%a, %b %d",&value.local);text_changed(v->date,date);
         }else{
-            for(int j=0;j<4;j++)set_digit(v,j,0x40);
+            text_changed(v->digits,"--:--");
             text_changed(v->date,"Waiting for time sync");text_changed(v->ampm,"");text_changed(v->zone,"");
         }
     }
@@ -372,9 +358,9 @@ static void make_idle(lv_obj_t *root){
     label(idle_cover,"World clocks",18,14,300,F24,TEXT);
     idle_hint=label(idle_cover,"Syncing",330,17,452,F16,MUTED);
     lv_obj_set_style_text_align(idle_hint,LV_TEXT_ALIGN_RIGHT,0);
-    make_world_card(idle_cover,DESK_EASTERN,"Eastern",12,56,776,210,true);
-    make_world_card(idle_cover,DESK_BC,"British Columbia",12,278,382,160,false);
-    make_world_card(idle_cover,DESK_ALBERTA,"Alberta",406,278,382,160,false);
+    make_world_card(idle_cover,DESK_EASTERN,"Eastern",54,EASTERN_COLOR);
+    make_world_card(idle_cover,DESK_BC,"British Columbia",184,BC_COLOR);
+    make_world_card(idle_cover,DESK_ALBERTA,"Alberta",314,ALBERTA_COLOR);
     lv_obj_t *hint=label(idle_cover,"Tap anywhere to return to your dashboard",16,454,768,F16,MUTED);
     lv_obj_set_style_text_align(hint,LV_TEXT_ALIGN_CENTER,0);
     lv_obj_add_flag(idle_cover,LV_OBJ_FLAG_HIDDEN);
@@ -413,7 +399,7 @@ static void settings_page(void){
 static void render(void){
     if(dialog||sleep_cover||detail_overlay||idle_visible)return;
     int scroll=page==rendered_page?lv_obj_get_scroll_y(body):0;dirty=false;data_dirty=false;lv_obj_clean(body);
-    for(int i=0;i<5;i++)lv_obj_set_style_bg_color(nav[i],lv_color_hex(i==page?0x25627b:0x1b2b3b),0);
+    for(int i=0;i<5;i++)lv_obj_set_style_bg_color(nav[i],lv_color_hex(i==page?NAV_SELECTED:NAV_IDLE),0);
     if(page==0)overview();else if(page==1)inbox_page();else if(page==2)actions_page();else if(page==3)services_page();else settings_page();
     lv_obj_update_layout(body);lv_obj_scroll_to_y(body,scroll,LV_ANIM_OFF);rendered_page=page;
     if(page==0)overview_refresh();
@@ -423,9 +409,9 @@ static void toast_click(lv_event_t *e){(void)e;dismiss_toast();leave_idle();page
 static void show_toast(const notice_t *n){
     if(dnd||dialog||sleep_cover||detail_overlay)return;
     dismiss_toast();toast=panel(lv_scr_act(),15,321,770,83);
-    lv_obj_set_style_bg_color(toast,lv_color_hex(0x29435b),0);
-    lv_obj_set_style_border_width(toast,1,0);lv_obj_set_style_border_color(toast,lv_color_hex(BLUE),0);
-    label(toast,n->app,14,10,730,F20,BLUE);
+    lv_obj_set_style_bg_color(toast,lv_color_hex(TOAST_BG),0);
+    lv_obj_set_style_border_width(toast,1,0);lv_obj_set_style_border_color(toast,lv_color_hex(ACCENT),0);
+    label(toast,n->app,14,10,730,F20,ACCENT);
     lv_obj_t *l=label(toast,private_mode?"New notification. Tap to open inbox.":n->title,14,43,730,F16,TEXT);
     lv_obj_set_height(l,22);lv_label_set_long_mode(l,LV_LABEL_LONG_DOT);
     lv_obj_add_flag(toast,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(toast,toast_click,LV_EVENT_CLICKED,NULL);

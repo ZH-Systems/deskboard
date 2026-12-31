@@ -123,7 +123,7 @@ bool send_command(const char *host,const char *action,char *request_id,unsigned 
     cJSON_AddStringToObject(msg,"action",action);cJSON_AddNumberToObject(msg,"expires",time(NULL)+25);
     char *json=cJSON_PrintUnformatted(msg);
     char path[96];snprintf(path,sizeof(path),ROOT "%s/commands",host);
-    int result=json?esp_mqtt_client_publish(mqtt,path,json,0,1,0):-1;
+    int result=json?esp_mqtt_client_enqueue(mqtt,path,json,0,1,0,true):-1;
     free(json);cJSON_Delete(msg);return result>=0;
 }
 const char *ota_status(void){
@@ -178,6 +178,10 @@ failed:
     ESP_LOGE(TAG,"OTA failed: %s",esp_err_to_name(err));
     atomic_store(&ota_state,OTA_FAILED);vTaskDelete(NULL);
 }
+bool ota_busy(void){
+    int state=atomic_load(&ota_state);
+    return state==OTA_CONNECTING||state==OTA_DOWNLOADING||state==OTA_VERIFYING||state==OTA_RESTARTING;
+}
 bool start_ota(void){
     if(!atomic_load(&wifi_ready)||!clock_ok()||!CONFIG_ZATCH_BROKER_HOST[0]||!CONFIG_ZATCH_BROKER_PASSWORD[0])return false;
     int state=atomic_load(&ota_state);
@@ -225,7 +229,7 @@ void app_main(void){
             ESP_LOGE(TAG,"Rollback unavailable: %s",esp_err_to_name(rollback));verify=false;
         }
 #endif
-        uint32_t wait=lv_timer_handler();if(wait>20)wait=20;if(wait<5)wait=5;
+        uint32_t wait=lv_timer_handler();if(wait>12)wait=12;if(wait<3)wait=3;
         vTaskDelay(pdMS_TO_TICKS(wait));
     }
 }

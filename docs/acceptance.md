@@ -22,7 +22,10 @@ The firmware and MSIX must be verified on the actual hardware and signed-in Wind
 - [ ] Confirm unsupported metric values show --, and unplug broker to test disconnected/stale states.
 - [ ] Test non-destructive volume action; then lock PC; verify confirmation behavior and result messages.
 - [ ] Attempt unconfigured, expired and retained commands; they must not execute.
-- [ ] If Docker monitoring enabled, verify list and state; optionally authorize a disposable test container for restart. Never test against a live production service first.
+- [ ] Run `sudo ./linux/enable-docker-monitoring.sh` on the Linux server, compare Services against `docker ps -a`, and verify stopped and unhealthy containers are distinguished. Confirm that the read-only agent does not offer Docker restart actions.
+- [ ] On boot and after 60 seconds without touching the screen, verify Eastern, B.C. and Alberta digital clocks. Tap the clock to return to the previous tab. Verify AM/PM and different dates around midnight. Confirm clocks do not show fabricated values before NTP sync.
+- [ ] Scroll through Services/Inbox while Linux/Windows metrics are received. Verify stable scrolling, correct notification selection, and uninterrupted touch. Check the optional night sleep and OTA confirmation still work.
+- [ ] If deliberately using the legacy direct Docker mode, optionally authorize a disposable test container for restart. Never test against a live production service first.
 - [ ] Confirm stopping the Windows bridge or Linux agent updates the status indicator. Test reconnect.
 - [ ] Update installed MSIX without uninstalling; verify local config and notification consent are intact.
 - [ ] Enable Zatch Bridge in Windows Startup apps, sign out/in, confirm bridge reconnects without manual start and new Discord/Teams toasts arrive. Open app from Start twice and verify only one bridge connects. Disable startup and confirm it stays disabled at next sign-in.

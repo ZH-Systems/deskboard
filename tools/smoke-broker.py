@@ -75,16 +75,19 @@ def main():
     try:
         client_for("display", "intentionally-invalid-password", "smoke-bad-password", expected=False)
         print("Invalid credentials rejected", flush=True)
-        display = client_for("display", creds["display"], "smoke-display", [ROOT+"+/status",ROOT+"+/metrics",ROOT+"+/results",ROOT+"+/notifications"])
+        display = client_for("display", creds["display"], "smoke-display", [ROOT+"+/status",ROOT+"+/metrics",ROOT+"+/results",ROOT+"+/notifications",ROOT+"+/services"])
         win = client_for("windows", creds["windows"], "smoke-windows")
         win.publish(ROOT+"windows/notifications", json.dumps({"v":1,"id":"smoke-notification","app":"Test","title":"Test notification","body":"","ts":int(time.time())}),qos=1).wait_for_publish(timeout=5)
         wait_for(ROOT+"windows/notifications",lambda data:data.get("id")=="smoke-notification")
         print("Windows-shaped notification delivered to display", flush=True)
         with tempfile.TemporaryDirectory() as d:
+            snapshot=Path(d)/"snapshot.json"
+            expected_services=[{"id":"test-db","name":"test-db","state":"healthy"},{"id":"test-worker","name":"test-worker","state":"exited"}]
+            snapshot.write_text(json.dumps({"ts":time.time(),"ok":True,"items":expected_services}))
             config = {
                 "broker":"127.0.0.1", "port":8883, "username":"linux", "password":creds["linux"],
                 "ca_file":ca, "interval_seconds":2, "docker_enabled":False,
-                "docker_restart_allowlist":[], "health_checks":[]
+                "docker_restart_allowlist":[], "health_checks":[], "docker_snapshot_file":str(snapshot)
             }
             p = Path(d)/"config.json"
             p.write_text(json.dumps(config))
@@ -94,6 +97,9 @@ def main():
             metric=wait_for(ROOT+"linux/metrics",lambda data:data.get("v")==1 and isinstance(data.get("cpu"),(int,float)))
             assert 0<=metric["cpu"]<=100 and 0<=metric["ram"]<=100
             print("Real Linux agent metrics delivered", flush=True)
+            inventory=wait_for(ROOT+"linux/services", lambda d:d.get("docker_monitoring")=="enabled")
+            assert inventory["items"]==expected_services,inventory
+            print("Real Linux agent forwarded read-only container inventory", flush=True)
             cmd=str(uuid.uuid4())
             display.publish(ROOT+"linux/commands",json.dumps({"v":1,"id":cmd,"action":"refresh","expires":int(time.time())+25}),qos=1).wait_for_publish(timeout=5)
             result=wait_for(ROOT+"linux/results",lambda data:data.get("id")==cmd)
@@ -104,6 +110,11 @@ def main():
             result=wait_for(ROOT+"linux/results",lambda data:data.get("id")==cmd)
             assert result.get("ok") is False, result
             print("Unconfigured command rejected", flush=True)
+            cmd=str(uuid.uuid4())
+            display.publish(ROOT+"linux/commands",json.dumps({"v":1,"id":cmd,"action":"restart.test-db","expires":int(time.time())+25}),qos=1).wait_for_publish(timeout=5)
+            result=wait_for(ROOT+"linux/results",lambda data:data.get("id")==cmd)
+            assert result.get("ok") is False,result
+            print("Read-only container mode rejected restart command",flush=True)
             # A Windows identity cannot forge Linux status. MQTT v3 may acknowledge
             # an unauthorized QoS1 publish without delivering it.
             win.publish(ROOT+"linux/status",json.dumps({"v":1,"online":False,"marker":"forged"}),qos=1).wait_for_publish(timeout=5)

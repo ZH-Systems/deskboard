@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh Zatch container inventory every five seconds
+
+[Timer]
+OnBootSec=5s
+OnUnitActiveSec=5s
+AccuracySec=1s
+Unit=zatch-docker-snapshot.service
+
+[Install]
+WantedBy=timers.target

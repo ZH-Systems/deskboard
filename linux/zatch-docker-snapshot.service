@@ -1,0 +1,21 @@
+[Unit]
+Description=Zatch read-only Docker container inventory
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=zatch
+RuntimeDirectory=zatch-docker
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /opt/zatch/docker_snapshot.py
+Environment=DOCKER_CONFIG=/run/zatch-docker
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX
+UMask=0027
+TimeoutStartSec=10

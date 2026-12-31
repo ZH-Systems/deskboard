@@ -16,6 +16,7 @@ from pathlib import Path
 import paho.mqtt.client as mqtt
 import psutil
 from protocol import validate_command
+from docker_snapshot import read_snapshot
 
 ROOT = "zatch/v1/agents/linux/"
 LOG = logging.getLogger("zatch")
@@ -67,13 +68,13 @@ def get_metrics(previous):
 
 def services(enabled):
     if not enabled:
-        return []
+        return [], "disabled"
     try:
         p = subprocess.run(["docker","ps","-a","--format","{{json .}}"], capture_output=True,text=True,check=True,timeout=5)
-        return [{"id":x["Names"],"name":x["Names"],"state":x["State"]} for x in (json.loads(l) for l in p.stdout.splitlines())][:32]
+        return [{"id":x["Names"],"name":x["Names"],"state":x["State"]} for x in (json.loads(l) for l in p.stdout.splitlines())][:32], "enabled"
     except (OSError, subprocess.SubprocessError, ValueError, KeyError):
         LOG.warning("Docker status unavailable")
-        return []
+        return [], "unavailable"
 
 def health_service(check):
     state="down"
@@ -86,12 +87,15 @@ def health_service(check):
     return {"id":check["id"],"name":check["name"],"state":state}
 
 def all_services(config):
-    result=services(config.get("docker_enabled"))
+    if config.get("docker_snapshot_file"):
+        result, state=read_snapshot(config["docker_snapshot_file"])
+    else:
+        result, state=services(config.get("docker_enabled"))
     checks=config["health_checks"]
     if checks:
         with ThreadPoolExecutor(max_workers=4) as ex:
             result.extend(ex.map(health_service,checks))
-    return result[:32]
+    return result[:32], state
 
 class Agent:
     def __init__(self,c):
@@ -165,7 +169,8 @@ class Agent:
                 if time.monotonic() >= next_poll:
                     data,prev=get_metrics(prev)
                     self.publish("metrics",data,True)
-                    self.publish("services",{"items":all_services(self.c)},True)
+                    items,docker_monitoring=all_services(self.c)
+                    self.publish("services",{"items":items,"docker_monitoring":docker_monitoring},True)
                     next_poll=time.monotonic()+self.c["interval_seconds"]
         finally:
             try:

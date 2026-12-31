@@ -15,8 +15,12 @@ jobs:
       - run: python -m pip install -r linux/requirements.txt
       - run: python -m unittest discover -s linux/tests -v
       - run: python -m unittest discover -s ota/tests -v
+      - name: Test firmware 12-hour clocks and provincial time transitions
+        run: |
+          cc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -I firmware/main firmware/main/desk_clock.c firmware/tests/test_clock.c -o /tmp/deskboard-test-clock
+          /tmp/deskboard-test-clock
       - run: python -m compileall -q linux ota
-      - run: bash -n broker/bootstrap.sh linux/install.sh ota/install.sh
+      - run: bash -n broker/bootstrap.sh linux/install.sh ota/install.sh linux/enable-docker-monitoring.sh
   broker:
     runs-on: ubuntu-latest
     timeout-minutes: 8

@@ -6,6 +6,7 @@
   "ca_file": "/opt/zatch/ca.crt",
   "interval_seconds": 5,
   "docker_enabled": false,
+  "docker_snapshot_file": "",
   "docker_restart_allowlist": [],
   "health_checks": []
 }

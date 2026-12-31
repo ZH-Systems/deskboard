@@ -7,7 +7,7 @@ ca=$(realpath "$2")
 cd "$(dirname "$0")"
 id zatch >/dev/null 2>&1 || useradd --system --home-dir /opt/zatch --shell /usr/sbin/nologin zatch
 install -d -o root -g zatch -m 0750 /opt/zatch
-install -o root -g zatch -m 0640 agent.py protocol.py requirements.txt /opt/zatch/
+install -o root -g zatch -m 0640 agent.py protocol.py docker_snapshot.py requirements.txt /opt/zatch/
 install -o root -g zatch -m 0640 "$config" /opt/zatch/config.json
 install -o root -g zatch -m 0644 "$ca" /opt/zatch/ca.crt
 python3 -m venv /opt/zatch/.venv

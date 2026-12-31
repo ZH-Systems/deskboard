@@ -8,7 +8,7 @@ A local-first desk controller for the Waveshare ESP32-S3-Touch-LCD-4.3 (800×480
 - Volatile inbox, unread counts, tap-to-read detail, notification banners, preview privacy, meeting mode and test notifications.
 - Configurable workstation macro buttons including volume, lock, Teams, Discord and approved local executable launches.
 - TLS MQTT with separate accounts and restricted topic ACLs.
-- Touch interface, clock, stale/offline states, manual screen sleep/wake, optional scheduled night sleep, and approved, authenticated HTTPS OTA with boot rollback.
+- Touch interface, 12-hour world clock idle screen (Eastern, British Columbia, Alberta), stale/offline states, manual screen sleep/wake, optional scheduled night sleep, and approved, authenticated HTTPS OTA with boot rollback.
 - HTML simulator for evaluating the original touchscreen design without hardware.
 
 ## Architecture
@@ -46,7 +46,13 @@ sudo systemctl status zatch-agent
 sudo journalctl -u zatch-agent -f
 ```
 
-Set broker host, password, and CA path `/opt/zatch/ca.crt`. The default Linux agent is unprivileged and Docker monitoring is disabled. If you enable Docker, the agent needs access to its socket. Membership in the Docker group is effectively root-equivalent; prefer a restricted Docker API/socket proxy for production or keep the feature disabled. Do not expose Docker's socket to the network. If you accept that privilege on your personal server, use `sudo usermod -aG docker zatch`, configure `docker_enabled: true`, and restart the service. Set a narrow list in `docker_restart_allowlist` for containers you explicitly permit the display to restart. This agent never runs arbitrary shell commands from messages.
+Set broker host, password, and CA path `/opt/zatch/ca.crt`. Docker monitoring is initially disabled. To enable **read-only** inventory (recommended), from the Linux checkout run:
+
+```bash
+sudo ./linux/enable-docker-monitoring.sh
+```
+
+This installs a fixed systemd collector that only lists local containers every five seconds, writes a root-owned status snapshot readable by the agent, and restarts the existing agent with its configuration preserved. The agent does not receive Docker group membership or Docker socket access. Up to 32 containers/health checks are displayed, including exited and unhealthy containers; the collector cannot restart containers. If you deliberately require restart macros, the separate legacy direct Docker mode requires access to the Docker socket, which is effectively root-equivalent. Do not expose the socket to the network. Set a narrow `docker_restart_allowlist` only for containers you explicitly permit the display to restart. The read-only installer refuses to overwrite an active direct-mode restart configuration. The agent never runs arbitrary shell commands from messages.
 
 Optional service probes (including a Uptime Kuma HTTP endpoint or individual local web services) can be configured in `health_checks`, for example `{"id":"kuma","name":"Uptime Kuma","url":"http://127.0.0.1:3001/"}`. The probe reports HTTP reachability, not individual Uptime Kuma monitor states.
 
@@ -117,7 +123,7 @@ idf.py -p COM5 flash monitor
 
 Replace COM5 with the correct port, or use /dev/ttyUSB0 on Linux. If flash mode fails, hold BOOT during connection/reset. Use the manufacturer's factory recovery instructions if needed. Credentials are build-time settings and embedded in firmware; don't distribute configured sdkconfig or bin files. Physical attackers with unrestricted flash access may recover credentials; ESP32 secure boot and flash encryption are not enabled by default.
 
-First boot must be tested against the acceptance checklist. If the display flickers, check board model and vendor timing before changing pixel clock.
+The display opens on the three-clock screen and returns to it after 60 seconds without touch interaction. Tap anywhere to return to the dashboard; Settings has a World clocks shortcut. Notification banners remain available and optional night sleep still takes precedence. The clock uses Toronto Eastern time (EST/EDT), Vancouver Pacific Time (PCT, UTC−7) and Calgary Alberta Time (ABT, UTC−6), including their permanent-time changes in 2026. The dashboard and inbox use 12-hour AM/PM formatting. First boot must be tested against the acceptance checklist. If the display flickers, check board model and vendor timing before changing pixel clock.
 
 ### HTTPS OTA updates
 

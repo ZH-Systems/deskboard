@@ -22,6 +22,7 @@ static lv_indev_drv_t touch;
 static lv_point_t last_point;
 static bool touching = false;
 static uint8_t touch_addr = GT911;
+bool board_touch_active(void) { return touching; }
 static const char *TAG="board";
 
 static esp_err_t write_byte(uint8_t address, uint8_t value) {
@@ -104,9 +105,13 @@ esp_err_t board_init(void) {
     lv_disp_draw_buf_init(&drawbuf,buf,NULL,W*30);
     lv_disp_drv_init(&display);
     display.hor_res=W; display.ver_res=H; display.flush_cb=flush; display.draw_buf=&drawbuf;
-    lv_disp_drv_register(&display);
+    lv_disp_t *disp=lv_disp_drv_register(&display);
+    if(!disp)return ESP_ERR_NO_MEM;
+    // Preserve the proven LCD timings; reduce UI refresh and input poll intervals.
+    if(disp->refr_timer)lv_timer_set_period(disp->refr_timer,20);
     lv_indev_drv_init(&touch); touch.type=LV_INDEV_TYPE_POINTER;touch.read_cb=touch_read;
-    lv_indev_drv_register(&touch);
+    if(!lv_indev_drv_register(&touch))return ESP_ERR_NO_MEM;
+    if(touch.read_timer)lv_timer_set_period(touch.read_timer,16);
     const esp_timer_create_args_t t={.callback=tick,.name="lvgl_tick"};
     esp_timer_handle_t timer;
     ESP_ERROR_CHECK(esp_timer_create(&t,&timer));

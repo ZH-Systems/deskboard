@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from publish import publish, validate, MAX_IMAGE
+from inspect_image import inspect
 from check_bind import private_endpoint, check_available
 from server import make_handler, PrivateHTTPServer
 
@@ -23,7 +24,9 @@ def image_bytes():
     struct.pack_into("<H", data, 12, 9)
     data[23] = 1
     struct.pack_into("<I", data, 32, 0xabcd5432)
+    data[48:61] = b"1.2.0-emerald"
     data[80:100] = b"zatch_command_centre"
+    data[176:208] = bytes(range(32))
     return bytes(data) + hashlib.sha256(data).digest()
 
 
@@ -51,6 +54,16 @@ class PublicationTests(unittest.TestCase):
     def test_valid_image(self):
         data = image_bytes()
         self.assertEqual(validate(data), hashlib.sha256(data).hexdigest())
+
+    def test_firmware_identity_and_stale_version(self):
+        data = image_bytes()
+        self.assertEqual(inspect(data, "1.2.0-emerald"), {
+            "version": "1.2.0-emerald",
+            "build": "000102030405",
+            "sha256": hashlib.sha256(data).hexdigest(),
+        })
+        with self.assertRaisesRegex(ValueError, "version mismatch"):
+            inspect(data, "newer-version")
 
     def test_rejected_image(self):
         valid = image_bytes()

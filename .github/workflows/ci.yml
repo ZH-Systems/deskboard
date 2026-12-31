@@ -63,7 +63,7 @@ jobs:
           idf.py set-target esp32s3
           idf.py build
           # Validate the real ESP-IDF app header and appended hash with the OTA publisher.
-          python -c 'import sys; sys.path.insert(0, "../ota"); from publish import validate; from pathlib import Path; print(validate(Path("build/zatch_command_centre.bin").read_bytes()))'
+          python ../ota/inspect_image.py build/zatch_command_centre.bin --expect-version "$(cat version.txt)"
   windows:
     runs-on: windows-latest
     steps:

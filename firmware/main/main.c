@@ -137,6 +137,13 @@ const char *ota_status(void){
         default:return "Ready to install an approved update.";
     }
 }
+// A short prefix of the actual app ELF SHA identifies the published build,
+// independent of version strings or which OTA slot contains it.
+static void log_app(const char *prefix,const esp_app_desc_t *app){
+    ESP_LOGI(TAG,"%s: %.31s build %02x%02x%02x%02x%02x%02x",prefix,app->version,
+             app->app_elf_sha256[0],app->app_elf_sha256[1],app->app_elf_sha256[2],
+             app->app_elf_sha256[3],app->app_elf_sha256[4],app->app_elf_sha256[5]);
+}
 static void ota_task(void *unused){
     (void)unused;
     char url[256];
@@ -157,6 +164,8 @@ static void ota_task(void *unused){
     err=esp_https_ota_get_img_desc(handle,&incoming);
     if(err!=ESP_OK)goto failed;
     const esp_app_desc_t *running=esp_app_get_description();
+    log_app("Running firmware",running);
+    log_app("Incoming firmware", &incoming);
     if(memcmp(incoming.project_name,running->project_name,sizeof(incoming.project_name))){
         err=ESP_ERR_INVALID_ARG;goto failed;
     }
@@ -170,6 +179,7 @@ static void ota_task(void *unused){
     atomic_store(&ota_state,OTA_VERIFYING);
     err=esp_https_ota_finish(handle);handle=NULL; // finish always owns/frees the handle
     if(err!=ESP_OK)goto failed;
+    log_app("OTA verified; rebooting into", &incoming);
     atomic_store(&ota_state,OTA_RESTARTING);
     vTaskDelay(pdMS_TO_TICKS(800));
     esp_restart();
@@ -198,6 +208,9 @@ static bool pending_verification(void){
 }
 #endif
 void app_main(void){
+    log_app("Booted firmware",esp_app_get_description());
+    const esp_partition_t *running_slot=esp_ota_get_running_partition();
+    ESP_LOGI(TAG,"Running slot: %s",running_slot?running_slot->label:"unknown");
     esp_err_t r=nvs_flash_init();
     if(r==ESP_ERR_NVS_NO_FREE_PAGES||r==ESP_ERR_NVS_NEW_VERSION_FOUND){ESP_ERROR_CHECK(nvs_flash_erase());r=nvs_flash_init();}
     ESP_ERROR_CHECK(r);
@@ -206,6 +219,7 @@ void app_main(void){
     xTaskCreate(network,"network",6144,NULL,5,NULL);
 #if CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
     bool verify=pending_verification();
+    if(verify)ESP_LOGI(TAG,"OTA boot pending verification; waiting for authenticated MQTT");
     int64_t verification_deadline=esp_timer_get_time()+120000000;
 #endif
     while(1){

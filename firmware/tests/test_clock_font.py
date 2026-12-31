@@ -34,6 +34,27 @@ class ClockFontTests(unittest.TestCase):
         self.assertEqual(end, len(BITMAP))
         self.assertEqual(len({MAPPING[c][1] for c in CHARS[:10]}), 1)
 
+    def test_emerald_palette_contrast(self):
+        palette = {name: int(value, 16) for name, value in re.findall(
+            r"^#define (\w+) 0x([0-9a-f]{6})$", DASHBOARD, re.M)}
+
+        def luminance(rgb):
+            # Quantize to the display's RGB565 format before measuring.
+            channels = [(rgb >> 19 & 31) / 31, (rgb >> 10 & 63) / 63,
+                        (rgb >> 3 & 31) / 31]
+            linear = [c / 12.92 if c <= 0.04045 else ((c + .055) / 1.055) ** 2.4
+                      for c in channels]
+            return sum(c * w for c, w in zip(linear, (.2126, .7152, .0722)))
+
+        for fg, bg in [(fg, "PANEL") for fg in (
+                "TEXT", "MUTED", "EASTERN_COLOR", "BC_COLOR", "ALBERTA_COLOR",
+                "GREEN", "AMBER", "ACCENT")] + [
+                    ("TEXT", "BG"), ("MUTED", "BG"), ("TEXT", "NAV_SELECTED"),
+                    ("TEXT", "NAV_IDLE"), ("TEXT", "BUTTON_PRESSED")]:
+            with self.subTest(fg=fg, bg=bg):
+                light, dark = sorted((luminance(palette[fg]), luminance(palette[bg])), reverse=True)
+                self.assertGreaterEqual((light + .05) / (dark + .05), 4.5)
+
     def test_all_clock_strings_fit(self):
         # Pull the width and letter spacing from the actual display declaration.
         width = int(re.search(r'v->digits=label\(p,"--:--",\d+,\d+,(\d+),', DASHBOARD)[1])

@@ -5,6 +5,7 @@
 #include "lvgl.h"
 #include "esp_timer.h"
 #include "esp_app_desc.h"
+#include "esp_ota_ops.h"
 #include "sdkconfig.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,25 +16,25 @@
 #define MAX_NOTICES 30
 #define MAX_ACTIONS 20
 #define MAX_SERVICES 32
-// Warm graphite, soft lavender for actions, and semantic status colors.
-#define BG 0x161719
-#define PANEL 0x252729
-#define BORDER 0x404345
-#define TEXT 0xf9f5ed
-#define MUTED 0xbfc3c0
-#define ACCENT 0xcbbaff
-#define GREEN 0x87e2af
+// Deep emerald surfaces, jade accents, high-contrast ivory text.
+#define BG 0x071b14
+#define PANEL 0x102d22
+#define BORDER 0x28654a
+#define TEXT 0xf1fff6
+#define MUTED 0xb5d9c5
+#define ACCENT 0x53e8a5
+#define GREEN 0x8bf5bd
 #define AMBER 0xffc36d
-#define BUTTON_BG 0x36383d
-#define BUTTON_PRESSED 0x514765
-#define BUTTON_DISABLED 0x2b2d30
-#define NAV_SELECTED 0x514365
-#define NAV_IDLE 0x2c2e31
-#define METRIC_TRACK 0x45464b
-#define TOAST_BG 0x383044
-#define EASTERN_COLOR 0xffd59a
-#define BC_COLOR 0xb2efce
-#define ALBERTA_COLOR 0xcbc8ff
+#define BUTTON_BG 0x1c4935
+#define BUTTON_PRESSED 0x237b53
+#define BUTTON_DISABLED 0x16372a
+#define NAV_SELECTED 0x176d48
+#define NAV_IDLE 0x143b2b
+#define METRIC_TRACK 0x24523e
+#define TOAST_BG 0x164832
+#define EASTERN_COLOR 0x80ffbd
+#define BC_COLOR 0xd2f9e4
+#define ALBERTA_COLOR 0xa1f3cb
 #define CLOCK_IDLE_MS 60000
 #if LV_FONT_MONTSERRAT_24
 #define F24 &lv_font_montserrat_24
@@ -392,7 +393,12 @@ static void settings_page(void){
     button(body,"Turn screen off",390,150,360,50,sleep_now,NULL);
     label(body,"Clock screen appears after 60 seconds of inactivity.",10,208,740,F16,MUTED);
     button(body,"Install firmware update",8,238,742,50,ota,NULL);
-    char version[80];snprintf(version,sizeof(version),"Firmware: %.31s",esp_app_get_description()->version);
+    const esp_app_desc_t *app=esp_app_get_description();
+    const esp_partition_t *slot=esp_ota_get_running_partition();
+    char version[128];
+    snprintf(version,sizeof(version),"Firmware: %.31s  |  Build: %02x%02x%02x%02x%02x%02x  |  Slot: %.16s",
+             app->version,app->app_elf_sha256[0],app->app_elf_sha256[1],app->app_elf_sha256[2],
+             app->app_elf_sha256[3],app->app_elf_sha256[4],app->app_elf_sha256[5],slot?slot->label:"unknown");
     label(body,version,10,297,740,F16,TEXT);
     label(body,ota_status(),10,322,740,F16,MUTED);
 }
@@ -419,7 +425,13 @@ static void show_toast(const notice_t *n){
 }
 static void navigate(lv_event_t *e){dismiss_toast();page=(int)(intptr_t)lv_event_get_user_data(e);dirty=true;}
 void dashboard_init(void){
-    lv_obj_t *root=lv_scr_act();lv_obj_set_style_bg_color(root,lv_color_hex(BG),0);lv_obj_clear_flag(root,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *root=lv_scr_act();
+#if LV_USE_THEME_DEFAULT
+    // Also recolor LVGL's built-in dialogs, scrollbars and default controls.
+    lv_disp_t *display=lv_disp_get_default();
+    lv_disp_set_theme(display,lv_theme_default_init(display,lv_color_hex(ACCENT),lv_color_hex(GREEN),true,F16));
+#endif
+    lv_obj_set_style_bg_color(root,lv_color_hex(BG),0);lv_obj_clear_flag(root,LV_OBJ_FLAG_SCROLLABLE);
     label(root,"Deskboard",18,12,345,F24,TEXT);
     header_status=label(root,"SYNCING",463,17,150,F16,AMBER);
     lv_obj_set_style_text_align(header_status,LV_TEXT_ALIGN_RIGHT,0);

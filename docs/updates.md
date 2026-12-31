@@ -59,9 +59,29 @@ git pull --ff-only
 .\tools\Publish-Firmware.ps1 -Server zach@192.168.68.66
 ```
 
-The script builds the app binary with existing configuration, computes its SHA256, creates a private SSH staging directory, uploads the app and atomically publishes it only if the header, project, chip, slot size, image integrity digest and transmitted SHA256 are valid. No compiled image or private CA is pushed to GitHub. CI uses disposable credentials/CA and is only a build/test mechanism. Review source before building; do not publish arbitrary binaries.
+The script reconfigures and builds the app binary with existing configuration, checks its embedded firmware version against `firmware/version.txt`, prints the 12-character app ELF build ID, computes its SHA256, creates a private SSH staging directory, uploads the app and atomically publishes it only if the header, project, chip, slot size, image integrity digest and transmitted SHA256 are valid. No compiled image or private CA is pushed to GitHub. CI uses disposable credentials/CA and is only a build/test mechanism. Review source before building; do not publish arbitrary binaries.
 
-Then tap **Settings > Install firmware update > Update**. Keep the device powered. It displays download/verification status, reboots after the complete image passes ESP-IDF validation, and reports its running version in Settings. If the image ELF hash is identical to the running build, it reports already current. There is deliberately no background install: a user approves each installation. Owner-approved older builds can also be published intentionally.
+Then tap **Settings > Install firmware update > Update**. Keep the device powered. It displays download/verification status, reboots after the complete image passes ESP-IDF validation, and reports its running version, ELF build ID and slot in Settings. Compare the displayed version and build with the publisher output. If the image ELF hash is identical to the running build, it reports already current. There is deliberately no background install: a user approves each installation. Owner-approved older builds can also be published intentionally.
+
+### If the display still looks like an earlier release
+
+The firmware shown in Settings must match the publisher's version and 12-character build ID. For example, the emerald redesign reports `1.2.0-emerald`. If an older image is still running, first confirm the Windows clone is current and publish with a clean rebuild:
+
+```powershell
+cd C:\Dev\deskboard
+git pull --ff-only
+.\tools\Publish-Firmware.ps1 -Server zach@192.168.68.66 -CleanBuild
+```
+
+This preserves the ignored `sdkconfig` and private CA, does not flash over USB, and refuses to publish an image with the wrong embedded release version. To independently inspect the published server image after pulling the same repository revision on Linux:
+
+```bash
+cd ~/deskboard
+git pull --ff-only
+sudo python3 ota/inspect_image.py /var/lib/zatch-ota/firmware.bin
+```
+
+Compare the reported version, build and full image SHA256 with the Windows publisher, then install the update. If it is still not the running build after reboot and two minutes, read the serial monitor (`idf.py -p COM6 monitor` from the firmware directory; exit with Ctrl+]) and look for the boot partition, image version, OTA errors or rollback messages. Do not disable rollback or erase the flash to diagnose an old version.
 
 ### Recovery and security
 

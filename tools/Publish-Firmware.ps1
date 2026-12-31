@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+$')][string]$Server,
     [switch]$InitialFlash,
-    [string]$Port="COM6"
+    [string]$Port="COM6",
+    [ValidatePattern('^https://[A-Za-z0-9.-]+:[1-9][0-9]{0,4}/firmware\.bin$')][string]$OtaUrl
 )
 $ErrorActionPreference="Stop"
 $root=Split-Path $PSScriptRoot -Parent
@@ -11,13 +12,26 @@ try {
     if(!(Test-Path sdkconfig) -or !(Test-Path main/ca.pem)) {
         throw "Existing configured sdkconfig and main/ca.pem are required; do not publish a CI build."
     }
-    $config=Get-Content sdkconfig -Raw
+    $config=[IO.File]::ReadAllText((Join-Path (Get-Location).Path "sdkconfig"))
     foreach($key in @("ZATCH_WIFI_SSID","ZATCH_BROKER_HOST","ZATCH_BROKER_PASSWORD")){
         if($config -notmatch ('(?m)^CONFIG_'+$key+'="[^"\r\n]+"\r?$')){
             throw "Missing $key in sdkconfig"
         }
     }
+    if($OtaUrl -and !$InitialFlash){
+        throw "Changing the endpoint of already-installed firmware requires -InitialFlash once."
+    }
     if($InitialFlash){
+        if($OtaUrl){
+            $uri=[uri]$OtaUrl
+            if($uri.Port -lt 1024 -or $uri.Port -gt 65535){throw "Use an unprivileged HTTPS port from 1024 through 65535."}
+            # The Linux installer verifies the TLS identity; check Windows TCP reachability too.
+            if(!(Test-NetConnection -ComputerName $uri.Host -Port $uri.Port -InformationLevel Quiet)){
+                throw "OTA endpoint is unreachable. Check the Linux service, port and LAN firewall before flashing."
+            }
+            $config=[regex]::Replace($config,'(?m)^(?:# CONFIG_ZATCH_OTA_URL is not set|CONFIG_ZATCH_OTA_URL=.*)\r?\n','')
+            $config=$config.TrimEnd()+"`nCONFIG_ZATCH_OTA_URL=`"$OtaUrl`"`n"
+        }
         # An existing sdkconfig overrides sdkconfig.defaults. Update only this option,
         # preserving all private Wi-Fi/MQTT settings. Flash the matching bootloader once.
         $config=[regex]::Replace($config,'(?m)^(?:# CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE is not set|CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=.*)\r?\n','')

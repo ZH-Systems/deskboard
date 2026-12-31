@@ -2,6 +2,7 @@ import base64
 import hashlib
 import http.client
 import ssl
+import socket
 import struct
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from publish import publish, validate, MAX_IMAGE
+from check_bind import private_endpoint, check_available
 from server import make_handler, PrivateHTTPServer
 
 
@@ -23,6 +25,26 @@ def image_bytes():
     struct.pack_into("<I", data, 32, 0xabcd5432)
     data[80:100] = b"zatch_command_centre"
     return bytes(data) + hashlib.sha256(data).digest()
+
+
+class BindTests(unittest.TestCase):
+    def test_private_unprivileged_endpoint(self):
+        self.assertEqual(private_endpoint("192.168.68.66", 18443), ("192.168.68.66", 18443))
+        for address, port in (("0.0.0.0", 8443), ("8.8.8.8", 8443),
+                              ("192.168.68.66", 443), ("192.168.68.66", 65536)):
+            with self.subTest(address=address, port=port), self.assertRaises(ValueError):
+                private_endpoint(address, port)
+
+    def test_occupied_wildcard_port_rejected(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as existing:
+            existing.bind(("0.0.0.0", 0))
+            existing.listen()
+            port = existing.getsockname()[1]
+            with self.assertRaises(OSError):
+                check_available("127.0.0.1", port)
+            # Existing listener is untouched.
+            self.assertTrue(existing.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN))
+        check_available("127.0.0.1", port)
 
 
 class PublicationTests(unittest.TestCase):

@@ -78,19 +78,31 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Validate PowerShell deployment script syntax
+      - name: Validate PowerShell deployment and installer syntax
         shell: pwsh
         run: |
-          $tokens=$null; $errors=$null
-          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path tools/Publish-Firmware.ps1).Path,[ref]$tokens,[ref]$errors)
-          if($errors){throw ($errors | Out-String)}
+          foreach($script in @('tools/Publish-Firmware.ps1','windows/packaging/Install-ZatchBridge.ps1')) {
+            $tokens=$null; $errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path,[ref]$tokens,[ref]$errors)
+            if($errors){throw ($errors | Out-String)}
+          }
       - run: dotnet run --project windows/tests/IdfEnvironmentTests/IdfEnvironmentTests.csproj -c Release
       - run: dotnet build windows/ZatchBridge/ZatchBridge.csproj -c Release
       - run: python windows/packaging/make-assets.py windows/out/Assets
       - name: MSIX package (unsigned)
         shell: pwsh
         run: ./windows/packaging/Build-MSIX.ps1
+      - name: Prepare one-click local installer
+        shell: pwsh
+        run: |
+          Copy-Item windows/packaging/Install-ZatchBridge.ps1,windows/packaging/Install-ZatchBridge.cmd windows/out/
+      - name: Exercise automatic local signing with disposable certificate
+        shell: powershell
+        run: ./windows/tests/Test-LocalInstaller.ps1 -ArtifactDirectory windows/out
       - uses: actions/upload-artifact@v4
         with:
           name: unsigned-windows-msix
-          path: windows/out/*.msix
+          path: |
+            windows/out/*.msix
+            windows/out/Install-ZatchBridge.ps1
+            windows/out/Install-ZatchBridge.cmd

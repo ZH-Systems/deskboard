@@ -2,25 +2,36 @@
 
 ## Windows upgrade (retains local configuration)
 
-1. Close Zatch Bridge. Download the **unsigned-windows-msix** artifact from the latest successful [GitHub Actions run](https://github.com/ZH-Systems/deskboard/actions). Extract it.
-2. Sign the new MSIX using the **same existing trusted code-signing certificate**. Run PowerShell as the Windows user that created the certificate:
+### One-click local installation (1.2.2.0+)
 
-   ```powershell
-   Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
-       Where-Object Subject -eq 'CN=Zatch Local Development' |
-       Format-Table Thumbprint, NotAfter, HasPrivateKey
-   ```
+1. Finish any firmware operation. Exit the running bridge: right-click its system tray icon and choose **Exit** (on older versions, close the window).
+2. Download the **unsigned-windows-msix** ZIP from the latest successful [GitHub Actions run](https://github.com/ZH-Systems/deskboard/actions). Extract the entire ZIP.
+3. Double-click **Install-ZatchBridge.cmd**. It uses the MSIX beside it and automatically finds a matching valid code-signing certificate with a private key in the current user's certificate store and an already-trusted public certificate in LocalMachine Trusted People. It finds Microsoft-signed SignTool in the installed SDK, PATH or previously extracted x64 SDK BuildTools in Downloads. It signs a temporary package copy, installs the newer version and launches it.
 
-   Use the still-valid thumbprint you trusted previously. Use SignTool from the Windows SDK (or the existing extracted SDK BuildTools used for your original installation).
+Use only installer bundles from the trusted Deskboard repository/Actions run. The local signature establishes trust on your PC; it is not an independent GitHub publisher signature. No private key is uploaded, no certificates are installed, no global policy is changed, and the original artifact is unchanged. The launcher uses process-scoped PowerShell execution policy for the bundled installer script only. The update does not uninstall the package, so Package Family Name and LocalState remain unchanged. An expired/missing certificate or unavailable SignTool requires the original one-time setup again; the script will not weaken Windows signature checks. If the bridge is running, it waits for you to exit, rather than forcibly interrupting OTA activity.
 
-   ```powershell
-   & "C:\path\to\signtool.exe" sign /sha1 YOUR_THUMBPRINT /fd SHA256 "C:\path\to\ZatchBridge-x64.msix"
-   if ($LASTEXITCODE -ne 0) { throw "Signing failed" }
-   Add-AppxPackage "C:\path\to\ZatchBridge-x64.msix"
-   ```
+When configured, the bridge starts in the system tray. Double-click its icon in the notification area (possibly under the hidden-icons arrow) or open Zatch Bridge from Start to restore the window. Close or minimize to keep metrics, notifications and MQTT connected. Right-click the tray icon and select **Exit** to stop the bridge completely. An open firmware dialog must be closed before exit, and it cannot be closed during an active update. The existing StartupTask option still controls launch at Windows sign-in.
 
-   If rebuilding locally instead, run `windows/packaging/Build-MSIX.ps1 -CertificateThumbprint YOUR_THUMBPRINT`. Do not uninstall the old package: replacing it in place preserves Package Family Name and LocalState. If the private key is missing, use the local certificate creation/trust steps in the README. Never import a signing certificate into the Root store.
-3. Open Zatch Bridge. A configured installation connects automatically; open Start > Zatch Bridge again to restore its minimized window. Check the startup setting and notification access. If Windows previously denied notification access or startup, explicitly grant the needed permission. Startup launches only for the signed-in user, not before logon. A user or administrator can disable it from Windows Startup Apps.
+### Manual fallback
+
+If using an older Actions artifact or a locally built package, use the same existing trusted code-signing certificate:
+
+```powershell
+Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+    Where-Object Subject -eq 'CN=Zatch Local Development' |
+    Format-Table Thumbprint, NotAfter, HasPrivateKey
+```
+
+With SignTool from the Windows SDK:
+
+```powershell
+& "C:\path\to\signtool.exe" sign /sha1 YOUR_THUMBPRINT /fd SHA256 "C:\path\to\ZatchBridge-x64.msix"
+if ($LASTEXITCODE -ne 0) { throw "Signing failed" }
+Add-AppxPackage "C:\path\to\ZatchBridge-x64.msix"
+```
+
+Do not uninstall the existing app before an upgrade. If rebuilding locally,
+`windows/packaging/Build-MSIX.ps1 -CertificateThumbprint YOUR_THUMBPRINT` can sign during packaging. If the private key is missing, follow the local certificate creation/trust steps in the README; never import a signing certificate into the Root store.
 
 ## Windows companion firmware updates (1.2.0.0+)
 

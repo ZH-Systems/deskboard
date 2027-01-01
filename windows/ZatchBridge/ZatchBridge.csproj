@@ -4,12 +4,15 @@
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Platforms>x64;arm64</Platforms>
     <AssemblyName>ZatchBridge</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Windows.Forms"/>
+    <Using Remove="System.Drawing"/>
     <PackageReference Include="MQTTnet" Version="4.3.7.1207"/>
     <None Update="config.example.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

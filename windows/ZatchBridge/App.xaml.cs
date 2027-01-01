@@ -31,8 +31,7 @@ public partial class App : System.Windows.Application
         {
             if (activate.WaitOne(0))
             {
-                window.WindowState = WindowState.Normal;
-                window.Activate();
+                window.RestoreWindow();
             }
         };
         activationTimer.Start();
@@ -41,6 +40,7 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         activationTimer?.Stop();
+        (MainWindow as ZatchBridge.MainWindow)?.DisposeTray();
         if (ownsInstance) instance?.ReleaseMutex();
         instance?.Dispose();
         activate?.Dispose();

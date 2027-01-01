@@ -21,6 +21,9 @@ topic read zatch/v1/agents/windows/commands
 topic write zatch/v1/device/ota/request
 topic read zatch/v1/device/ota/result
 topic read zatch/v1/device/status
+topic read zatch/v1/agents/linux/docker/catalog
+topic read zatch/v1/agents/linux/docker/selection/result
+topic write zatch/v1/agents/linux/docker/selection/set
 
 user linux
 topic write zatch/v1/agents/linux/status
@@ -29,3 +32,6 @@ topic write zatch/v1/agents/linux/services
 topic write zatch/v1/agents/linux/actions
 topic write zatch/v1/agents/linux/results
 topic read zatch/v1/agents/linux/commands
+topic write zatch/v1/agents/linux/docker/catalog
+topic write zatch/v1/agents/linux/docker/selection/result
+topic read zatch/v1/agents/linux/docker/selection/set

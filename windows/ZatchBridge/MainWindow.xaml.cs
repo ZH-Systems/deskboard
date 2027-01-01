@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     private readonly Forms.NotifyIcon tray;
     private readonly Forms.ContextMenuStrip trayMenu;
     private readonly Drawing.Icon? customIcon;
-    private OtaWindow? otaWindow;
+    private Window? settingsWindow;
     private int total;
     private bool exiting, permissionPending, trayDisposed;
     private StartupTask? startupTask;
@@ -155,10 +155,18 @@ public partial class MainWindow : Window
     }
     private void Firmware_Click(object sender,RoutedEventArgs e)
     {
-        if(exiting||otaWindow!=null)return;
-        otaWindow=new OtaWindow(()=>bridge){Owner=this};
-        try{otaWindow.ShowDialog();}
-        finally{otaWindow=null;}
+        if(exiting||settingsWindow!=null)return;
+        settingsWindow=new OtaWindow(()=>bridge){Owner=this};
+        try{settingsWindow.ShowDialog();}
+        finally{settingsWindow=null;}
+    }
+    private void Docker_Click(object sender,RoutedEventArgs e)
+    {
+        if(exiting||settingsWindow!=null)return;
+        if(bridge==null){MessageBox.Show(this,"Start the bridge first.");return;}
+        settingsWindow=new DockerWindow(()=>bridge){Owner=this};
+        try{settingsWindow.ShowDialog();}
+        finally{settingsWindow=null;}
     }
     private void Config_Click(object sender,RoutedEventArgs e)=>Process.Start(new ProcessStartInfo("notepad.exe",Config.FilePath){UseShellExecute=true});
     private void Folder_Click(object sender,RoutedEventArgs e)=>Process.Start(new ProcessStartInfo("explorer.exe",Config.SettingsFolder){UseShellExecute=true});
@@ -166,13 +174,13 @@ public partial class MainWindow : Window
 
     private void HideToTray()
     {
-        if(exiting||otaWindow!=null)return;
+        if(exiting||settingsWindow!=null)return;
         Hide();
     }
     public void RestoreWindow()
     {
         if(exiting)return;
-        if(otaWindow!=null){otaWindow.WindowState=WindowState.Normal;otaWindow.Activate();return;}
+        if(settingsWindow!=null){settingsWindow.WindowState=WindowState.Normal;settingsWindow.Activate();return;}
         Show();
         WindowState=WindowState.Normal;
         Activate();
@@ -181,10 +189,10 @@ public partial class MainWindow : Window
     {
         if(exiting)return;
         // Never quit underneath the firmware dialog or interrupt its verification.
-        if(otaWindow!=null||permissionPending)
+        if(settingsWindow!=null||permissionPending)
         {
             RestoreWindow();
-            MessageBox.Show((Window?)otaWindow??this,"Close the firmware window or finish the permission request before exiting Zatch Bridge.","Zatch Bridge");
+            MessageBox.Show((Window?)settingsWindow??this,"Close the settings window or finish the permission request before exiting Zatch Bridge.","Zatch Bridge");
             return;
         }
         exiting=true;

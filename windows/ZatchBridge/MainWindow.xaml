@@ -20,6 +20,7 @@
         </WrapPanel>
         <WrapPanel Grid.Row="3">
             <Button Click="Firmware_Click" Content="Firmware updates" />
+            <Button Click="Docker_Click" Content="Docker containers" />
             <Button Click="Config_Click" Content="Edit configuration" />
             <Button Click="Folder_Click" Content="Open settings folder" />
             <Button Click="Minimize_Click" Content="Hide to tray" />

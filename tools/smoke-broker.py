@@ -13,6 +13,7 @@ import paho.mqtt.client as mqtt
 ROOT = "zatch/v1/agents/"
 BASE = Path(__file__).resolve().parents[1]
 DEVICE = "zatch/v1/device/"
+DOCKER = ROOT+"linux/docker/"
 sys.path.insert(0, str(BASE/"linux"))
 from docker_snapshot import collect
 BROKER = BASE / "broker"
@@ -79,7 +80,7 @@ def main():
         client_for("display", "intentionally-invalid-password", "smoke-bad-password", expected=False)
         print("Invalid credentials rejected", flush=True)
         display = client_for("display", creds["display"], "smoke-display", [ROOT+"+/status",ROOT+"+/metrics",ROOT+"+/results",ROOT+"+/notifications",ROOT+"+/services",DEVICE+"ota/request"])
-        win = client_for("windows", creds["windows"], "smoke-windows", [DEVICE+"status",DEVICE+"ota/result"])
+        win = client_for("windows", creds["windows"], "smoke-windows", [DEVICE+"status",DEVICE+"ota/result",DOCKER+"catalog",DOCKER+"selection/result"])
         win.publish(ROOT+"windows/notifications", json.dumps({"v":1,"id":"smoke-notification","app":"Test","title":"Test notification","body":"","ts":int(time.time())}),qos=1).wait_for_publish(timeout=5)
         wait_for(ROOT+"windows/notifications",lambda data:data.get("id")=="smoke-notification")
         print("Windows-shaped notification delivered to display", flush=True)
@@ -120,7 +121,10 @@ def main():
                                 "cpu_percent":120.5,"memory_bytes":102400,"memory_limit_bytes":1048576,
                                 "memory_percent":9.8,"storage_bytes":1250},
                                {"id":"test-worker","name":"test-worker","state":"exited"}]
+            expected_services.extend({"id":f"zz-{i:03}","name":f"zz-{i:03}","state":"running","kind":"docker",
+                                      "cpu_percent":i,"memory_bytes":1024+i} for i in range(40))
             snapshot.write_text(json.dumps({"ts":time.time(),"ok":True,"items":expected_services}))
+            visibility=Path(d)/"docker-visibility.json"
             config = {
                 "broker":"127.0.0.1", "port":8883, "username":"linux", "password":creds["linux"],
                 "ca_file":ca, "interval_seconds":2, "docker_enabled":False,
@@ -129,14 +133,60 @@ def main():
             p = Path(d)/"config.json"
             p.write_text(json.dumps(config))
             p.chmod(0o600)
-            agent=subprocess.Popen([sys.executable,str(BASE/"linux/agent.py"),"--config",str(p)])
+            agent_args=[sys.executable,str(BASE/"linux/agent.py"),"--config",str(p),"--visibility-file",str(visibility)]
+            agent=subprocess.Popen(agent_args)
             wait_for(ROOT+"linux/status",lambda data:data.get("online") is True)
             metric=wait_for(ROOT+"linux/metrics",lambda data:data.get("v")==1 and isinstance(data.get("cpu"),(int,float)))
             assert 0<=metric["cpu"]<=100 and 0<=metric["ram"]<=100
             print("Real Linux agent metrics delivered", flush=True)
             inventory=wait_for(ROOT+"linux/services", lambda d:d.get("docker_monitoring")=="enabled")
-            assert inventory["items"]==expected_services,inventory
-            print("Real Linux agent forwarded read-only container inventory", flush=True)
+            assert inventory["items"]==expected_services[:32],inventory
+            catalog=wait_for(DOCKER+"catalog",lambda d:d.get("mode")=="all")
+            assert catalog["containers"]==[row["name"] for row in expected_services] and catalog["visible"]==32
+            print("Full catalog available; legacy display row limit preserved",flush=True)
+            def select(client,mode,names):
+                rid=uuid.uuid4().hex
+                client.publish(DOCKER+"selection/set",json.dumps({"v":1,"id":rid,"expires":int(time.time())+35,
+                    "mode":mode,"names":names}),qos=1).wait_for_publish(timeout=5)
+                return rid
+            wanted=["test-db","zz-039","future-container"]
+            rid=select(win,"selected",wanted)
+            result=wait_for(DOCKER+"selection/result",lambda d:d.get("id")==rid)
+            assert result["ok"],result
+            filtered=wait_for(ROOT+"linux/services",lambda d:len(d.get("items",[]))==2)
+            assert filtered["items"]==[expected_services[0],expected_services[-1]],filtered
+            catalog=wait_for(DOCKER+"catalog",lambda d:d.get("selected")==wanted)
+            assert catalog["containers"]==[row["name"] for row in expected_services]
+            assert json.loads(visibility.read_text())=={"mode":"selected","names":wanted}
+            print("Windows selected a container beyond the original cap and persisted the filter",flush=True)
+            rid=select(win,"selected",["../invalid"])
+            assert wait_for(DOCKER+"selection/result",lambda d:d.get("id")==rid)["ok"] is False
+            rid=select(display,"all",[])
+            try:wait_for(DOCKER+"selection/result",lambda d:d.get("id")==rid,timeout=2)
+            except AssertionError:pass
+            else:raise AssertionError("Display identity was allowed to change Docker selection")
+            blocked(win,DOCKER+"catalog",catalog)
+            assert json.loads(visibility.read_text())=={"mode":"selected","names":wanted}
+            print("Malformed names and unauthorized Docker preference changes rejected",flush=True)
+            # Restart the agent and check restored selection, not just the retained catalog.
+            agent.terminate()
+            assert agent.wait(timeout=10)==0
+            agent=None
+            wait_for(ROOT+"linux/status",lambda d:d.get("online") is False)
+            snapshot.write_text(json.dumps({"ts":time.time(),"ok":True,"items":expected_services}))
+            agent=subprocess.Popen(agent_args)
+            wait_for(ROOT+"linux/status",lambda d:d.get("online") is True)
+            restored=wait_for(ROOT+"linux/services",lambda d:len(d.get("items",[]))==2)
+            assert restored["items"]==[expected_services[0],expected_services[-1]],restored
+            print("Selection survived agent restart",flush=True)
+            rid=select(win,"selected",[])
+            assert wait_for(DOCKER+"selection/result",lambda d:d.get("id")==rid)["ok"]
+            wait_for(ROOT+"linux/services",lambda d:d.get("items")==[] and d.get("docker_monitoring")=="enabled")
+            rid=select(win,"all",[])
+            assert wait_for(DOCKER+"selection/result",lambda d:d.get("id")==rid)["ok"]
+            reset=wait_for(ROOT+"linux/services",lambda d:len(d.get("items",[]))==32)
+            assert reset["items"]==expected_services[:32]
+            print("Hide-all and automatic mode passed",flush=True)
             cmd=str(uuid.uuid4())
             display.publish(ROOT+"linux/commands",json.dumps({"v":1,"id":cmd,"action":"refresh","expires":int(time.time())+25}),qos=1).wait_for_publish(timeout=5)
             result=wait_for(ROOT+"linux/results",lambda data:data.get("id")==cmd)

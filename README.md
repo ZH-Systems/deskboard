@@ -52,7 +52,7 @@ Set broker host, password, and CA path `/opt/zatch/ca.crt`. Docker monitoring is
 sudo ./linux/enable-docker-monitoring.sh
 ```
 
-This installs a fixed systemd collector that only lists local containers every five seconds, writes a root-owned status snapshot readable by the agent, and restarts the existing agent with its configuration preserved. The agent does not receive Docker group membership or Docker socket access. Up to 32 containers/health checks are displayed, including exited and unhealthy containers; the collector cannot restart containers. If you deliberately require restart macros, the separate legacy direct Docker mode requires access to the Docker socket, which is effectively root-equivalent. Do not expose the socket to the network. Set a narrow `docker_restart_allowlist` only for containers you explicitly permit the display to restart. The read-only installer refuses to overwrite an active direct-mode restart configuration. The agent never runs arbitrary shell commands from messages.
+This installs a fixed systemd collector that only lists local containers every five seconds, writes a root-owned status snapshot readable by the agent, and restarts the existing agent with its configuration preserved. The agent does not receive Docker group membership or Docker socket access. The Windows companion can select from up to 128 container names. Up to 32 containers/health checks are displayed, including exited and unhealthy containers; the collector cannot restart containers. If you deliberately require restart macros, the separate legacy direct Docker mode requires access to the Docker socket, which is effectively root-equivalent. Do not expose the socket to the network. Set a narrow `docker_restart_allowlist` only for containers you explicitly permit the display to restart. The read-only installer refuses to overwrite an active direct-mode restart configuration. The agent never runs arbitrary shell commands from messages.
 
 Optional service probes (including a Uptime Kuma HTTP endpoint or individual local web services) can be configured in `health_checks`, for example `{"id":"kuma","name":"Uptime Kuma","url":"http://127.0.0.1:3001/"}`. The probe reports HTTP reachability, not individual Uptime Kuma monitor states.
 
@@ -157,6 +157,22 @@ GitHub Actions builds Linux, ESP-IDF firmware and Windows/MSIX. Actual display b
 ## Current boundaries
 
 The core command-centre features are implemented in source. Deployment dashboard, calendar/weather, persistent profiles, remote notification dismissal/replies, and standalone Discord bot or Microsoft Graph ingestion are not part of this first hardware build. Add those separately after hardware acceptance. 
+
+### Select Docker containers to display
+
+Zatch Bridge 1.2.4.0 adds a **Docker containers** window with a searchable list,
+automatic mode and individual checkboxes. Preferences are saved on the Linux
+agent, so they persist across bridge and server restarts and apply to the
+existing Services tab without changing firmware. The display has 32 service
+slots (health checks are reserved first); the selectable Docker inventory is
+bounded to 128 names. Selected names remain selected through container
+recreation. Empty custom selection hides every Docker row, and automatic mode
+includes newly created containers up to the display cap. No Docker action,
+restart, socket access or service monitoring permission is granted by this feature.
+
+For an existing read-only collector, update the Linux agent and broker ACL using
+the [upgrade instructions](docs/updates.md#docker-container-visibility), then
+install the 1.2.4.0 or newer Windows artifact.
 
 ### Firmware control from Windows and container statistics
 

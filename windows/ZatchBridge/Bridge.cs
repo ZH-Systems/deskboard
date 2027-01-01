@@ -14,6 +14,17 @@ public sealed class Bridge : IAsyncDisposable
 {
     private const string Root="zatch/v1/agents/windows/";
     private const string DeviceRoot="zatch/v1/device/";
+    private const string DockerRoot="zatch/v1/agents/linux/docker/";
+    private DockerCatalog? dockerCatalog;
+    private DockerSelectionAttempt? dockerSelectionAttempt;
+    internal DockerCatalog? CurrentDockerCatalog
+    {
+        get
+        {
+            var report=Volatile.Read(ref dockerCatalog);
+            return client.IsConnected&&report?.Fresh==true?report:null;
+        }
+    }
     private DeviceReport? device;
     private InstallAttempt? installAttempt;
     public DeviceReport? CurrentDevice
@@ -74,8 +85,15 @@ public sealed class Bridge : IAsyncDisposable
     }
     private async Task Handle(MqttApplicationMessageReceivedEventArgs args)
     {
-        if(args.ApplicationMessage.PayloadSegment.Count>4096)return;
         string topic=args.ApplicationMessage.Topic;
+        if(topic==DockerRoot+"catalog"||topic==DockerRoot+"selection/result")
+        {
+            // Inventory can be larger than the 32 display rows, but remains bounded.
+            if(args.ApplicationMessage.PayloadSegment.Count<=(topic==DockerRoot+"catalog"?12288:512))
+                HandleDockerMessage(args);
+            return;
+        }
+        if(args.ApplicationMessage.PayloadSegment.Count>4096)return;
         if(topic==DeviceRoot+"status"||topic==DeviceRoot+"ota/result"){
             HandleDeviceMessage(args);return;
         }
@@ -91,6 +109,58 @@ public sealed class Bridge : IAsyncDisposable
         catch{await TryResult(id,false,"Action failed");}
         finally{commandGate.Release();}
     }
+    private void HandleDockerMessage(MqttApplicationMessageReceivedEventArgs args)
+    {
+        try
+        {
+            if(args.ApplicationMessage.Topic==DockerRoot+"catalog")
+            {
+                var report=JsonSerializer.Deserialize<DockerCatalog>(args.ApplicationMessage.PayloadSegment.ToArray());
+                if(report?.Fresh==true)Volatile.Write(ref dockerCatalog,report);
+                return;
+            }
+            if(args.ApplicationMessage.Retain)return;
+            var attempt=Volatile.Read(ref dockerSelectionAttempt);
+            if(attempt==null)return;
+            using var document=JsonDocument.Parse(args.ApplicationMessage.PayloadSegment.ToArray());
+            var root=document.RootElement;
+            if(root.GetProperty("v").GetInt32()!=1||root.GetProperty("id").GetString()!=attempt.Id)return;
+            long ts=root.GetProperty("ts").GetInt64(),now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if(ts<now-60||ts>now+10)return;
+            bool ok=root.GetProperty("ok").GetBoolean();
+            string? message=root.GetProperty("message").GetString();
+            attempt.Result.TrySetResult(ok?null:(message is {Length:>0 and <=180}?message:"Linux rejected the selection."));
+        }
+        catch(Exception ex) when(ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or ArgumentException){}
+    }
+
+    internal async Task SaveDockerSelectionAsync(DockerSelection selection)
+    {
+        var catalog=CurrentDockerCatalog;
+        if(catalog?.Monitoring!="enabled")throw new InvalidOperationException("No fresh Docker inventory. Check the Linux agent and broker ACL.");
+        if(!selection.Valid(catalog.Limit))throw new InvalidOperationException($"Select at most {catalog.Limit} valid containers.");
+        var attempt=new DockerSelectionAttempt(Guid.NewGuid().ToString("N"));
+        if(Interlocked.CompareExchange(ref dockerSelectionAttempt,attempt,null)!=null)
+            throw new InvalidOperationException("A Docker selection is already being saved.");
+        try
+        {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            var payload=new {v=1,id=attempt.Id,expires=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+35,mode=selection.Mode,names=selection.Names};
+            var message=new MqttApplicationMessageBuilder().WithTopic(DockerRoot+"selection/set")
+                .WithPayload(JsonSerializer.Serialize(payload)).WithRetainFlag(false)
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce).Build();
+            await client.PublishAsync(message,timeout.Token);
+            string? error=await attempt.Result.Task.WaitAsync(timeout.Token);
+            if(error!=null)throw new InvalidOperationException(error);
+        }
+        catch(OperationCanceledException)
+        {
+            throw new TimeoutException("No selection confirmation. Refresh the inventory and check the Linux agent before retrying.");
+        }
+        finally{Interlocked.CompareExchange(ref dockerSelectionAttempt,null,attempt);}
+    }
+
     private void HandleDeviceMessage(MqttApplicationMessageReceivedEventArgs args)
     {
         try
@@ -199,6 +269,8 @@ public sealed class Bridge : IAsyncDisposable
                         .WithTopicFilter(f=>f.WithTopic(Root+"commands").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
                         .WithTopicFilter(f=>f.WithTopic(DeviceRoot+"status").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
                         .WithTopicFilter(f=>f.WithTopic(DeviceRoot+"ota/result").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
+                        .WithTopicFilter(f=>f.WithTopic(DockerRoot+"catalog").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
+                        .WithTopicFilter(f=>f.WithTopic(DockerRoot+"selection/result").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
                         .Build();
                     await client.SubscribeAsync(subscription,token);
                     await PublishAsync("status",new(){["online"]=true,["name"]="Windows workstation"},true);

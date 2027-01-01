@@ -3,6 +3,7 @@
 Only the privileged collector accesses the Docker socket. The agent sees a bounded,
 atomic snapshot; no dynamically supplied CLI arguments or container control.
 """
+import hashlib
 import json
 import math
 import os
@@ -13,12 +14,15 @@ import tempfile
 import time
 
 DOCKER = ["/usr/bin/docker", "--host", "unix:///var/run/docker.sock"]
+MAX_INVENTORY = 128
+MAX_SNAPSHOT_BYTES = 131072
 SIZE_REFRESH = 60
 SIZE_MAX_AGE = 120
 MAX_BYTES = 2**53 - 1  # exact JSON/firmware representation
 METRICS = ("cpu_percent", "memory_bytes", "memory_limit_bytes", "memory_percent", "storage_bytes")
 SIZE_RE = re.compile(r"^([0-9]+(?:\.[0-9]+)?)\s*([kKMGTPE]i?B|B)$")
 ID_RE = re.compile(r"^[0-9a-f]{64}$")
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
 def rows(*args, timeout):
@@ -49,13 +53,20 @@ def percent(text):
         return None
 
 
+def display_name(name):
+    """Stable, bounded name across container recreation; avoid truncation collisions."""
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+        return None
+    return name if len(name) <= 63 else name[:50] + "-" + hashlib.sha256(name.encode()).hexdigest()[:12]
+
+
 def collect(cache=None, now=None):
     now = time.time() if now is None else now
     cache = cache or {}
     inventory = rows("ps", "-a", "--no-trunc", timeout=4)
     items = []
     for row in inventory:
-        name, state, cid = row["Names"], row["State"], row["ID"]
+        name, state, cid = display_name(row["Names"]), row["State"], row["ID"]
         if isinstance(name, str) and name and isinstance(state, str) and isinstance(cid, str) and ID_RE.fullmatch(cid):
             status = row.get("Status", "")
             if state == "running" and isinstance(status, str):
@@ -65,9 +76,9 @@ def collect(cache=None, now=None):
                     state = "healthy"
                 elif status.endswith("(health: starting)"):
                     state = "starting"
-            items.append((cid, {"id": name[:63], "name": name[:63], "state": state[:23],
+            items.append((cid, {"id": name, "name": name, "state": state[:23],
                                 "kind": "docker", **dict.fromkeys(METRICS)}))
-    items = sorted(items, key=lambda pair: pair[1]["name"].casefold())[:32]
+    items = sorted(items, key=lambda pair: (pair[1]["name"].casefold(), pair[1]["name"]))[:MAX_INVENTORY]
 
     # Docker stats already accounts for the platform's memory cache conventions.
     # CPU can exceed 100% when more than one logical core is used.
@@ -121,8 +132,8 @@ def read_snapshot(path: str, now=None):
     """Fail closed on omitted, stale or malformed snapshots, accepting old rows."""
     try:
         with Path(path).open("rb") as fp:
-            raw = fp.read(32769)
-        if len(raw) > 32768:
+            raw = fp.read(MAX_SNAPSHOT_BYTES + 1)
+        if len(raw) > MAX_SNAPSHOT_BYTES:
             return [], "unavailable"
         data = json.loads(raw)
         stamp = data["ts"]
@@ -132,7 +143,7 @@ def read_snapshot(path: str, now=None):
         if data["ok"] is not True or not -5 <= age <= 30:
             return [], "unavailable"
         items = data["items"]
-        if not isinstance(items, list) or len(items) > 32:
+        if not isinstance(items, list) or len(items) > MAX_INVENTORY:
             return [], "unavailable"
         result = []
         for item in items:

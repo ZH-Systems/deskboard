@@ -16,7 +16,9 @@ from pathlib import Path
 import paho.mqtt.client as mqtt
 import psutil
 from protocol import validate_command
-from docker_snapshot import read_snapshot
+from docker_snapshot import read_snapshot, display_name, MAX_INVENTORY
+from docker_visibility import (DISPLAY_LIMIT, Visibility, read_visibility,
+                               save_visibility, validate_selection_request, filter_services)
 
 ROOT = "zatch/v1/agents/linux/"
 LOG = logging.getLogger("zatch")
@@ -71,7 +73,12 @@ def services(enabled):
         return [], "disabled"
     try:
         p = subprocess.run(["docker","ps","-a","--format","{{json .}}"], capture_output=True,text=True,check=True,timeout=5)
-        return [{"id":x["Names"],"name":x["Names"],"state":x["State"],"kind":"docker"} for x in (json.loads(l) for l in p.stdout.splitlines())][:32], "enabled"
+        items=[]
+        for x in (json.loads(l) for l in p.stdout.splitlines()):
+            name=display_name(x["Names"])
+            if name:
+                items.append({"id":name,"name":name,"state":x["State"][:23],"kind":"docker"})
+        return sorted(items,key=lambda x:(x["name"].casefold(),x["name"]))[:MAX_INVENTORY], "enabled"
     except (OSError, subprocess.SubprocessError, ValueError, KeyError):
         LOG.warning("Docker status unavailable")
         return [], "unavailable"
@@ -86,20 +93,30 @@ def health_service(check):
         pass
     return {"id":check["id"],"name":check["name"],"state":state,"kind":"health"}
 
-def all_services(config):
+def all_services(config, visibility=Visibility()):
     if config.get("docker_snapshot_file"):
         result, state=read_snapshot(config["docker_snapshot_file"])
     else:
         result, state=services(config.get("docker_enabled"))
+    # Keep health checks regardless of Docker visibility or inventory size.
     checks=config["health_checks"]
+    visible,catalog=filter_services(result,state,visibility,len(checks))
     if checks:
         with ThreadPoolExecutor(max_workers=4) as ex:
-            result.extend(ex.map(health_service,checks))
-    return result[:32], state
+            visible.extend(ex.map(health_service,checks))
+    return visible, state, catalog
 
 class Agent:
-    def __init__(self,c):
+    def __init__(self,c,visibility_file=Path("/var/lib/zatch/docker-visibility.json")):
         self.c = c
+        self.visibility_file=Path(visibility_file)
+        try:
+            self.visibility=read_visibility(self.visibility_file)
+        except (OSError,ValueError,TypeError):
+            # A corrupted explicit filter must not suddenly reveal every row.
+            LOG.warning("Invalid Docker visibility file; showing no Docker containers until changed")
+            self.visibility=Visibility("selected")
+        self.visibility_seen={}
         self.stop = threading.Event()
         self.commands = queue.Queue(maxsize=32)
         self.seen = {}
@@ -123,18 +140,37 @@ class Agent:
         if reason_code.is_failure:
             LOG.error("Broker rejected connection: %s",reason_code)
             return
-        client.subscribe(ROOT+"commands",qos=1)
+        client.subscribe([(ROOT+"commands",1),(ROOT+"docker/selection/set",1)])
         self.publish("status",{"online":True,"name":"Linux server"},True)
         self.publish("actions",{"items":[{"id":k,"label":v[0],"confirm":v[1] is not None} for k,v in self.actions.items()]},True)
         LOG.info("Connected")
 
     def message(self, client, userdata, msg):
-        if msg.retain or len(msg.payload)>4096:
+        if msg.retain or len(msg.payload)>4096 or msg.topic not in (ROOT+"commands",ROOT+"docker/selection/set"):
             return
         try:
-            self.commands.put_nowait(json.loads(msg.payload))
+            self.commands.put_nowait((msg.topic,json.loads(msg.payload)))
         except (ValueError,queue.Full):
             LOG.warning("Dropped malformed or overflow command")
+
+    def handle_visibility(self, data):
+        now=int(time.time())
+        self.visibility_seen={key:expiry for key,expiry in self.visibility_seen.items() if expiry>=now}
+        rid, selection, error=validate_selection_request(data,DISPLAY_LIMIT-len(self.c["health_checks"]),now)
+        if rid is None or rid in self.visibility_seen:
+            return
+        if len(self.visibility_seen)>=256:
+            self.publish("docker/selection/result",{"id":rid,"ok":False,"message":"Too many recent requests"})
+            return
+        self.visibility_seen[rid]=now+60
+        if error is None:
+            try:
+                save_visibility(self.visibility_file,selection)
+                self.visibility=selection
+            except OSError:
+                LOG.warning("Could not save Docker visibility selection")
+                error="Could not save selection on Linux server"
+        self.publish("docker/selection/result",{"id":rid,"ok":error is None,"message":error or "Selection saved"})
 
     def handle(self, command):
         now = int(time.time())
@@ -161,16 +197,20 @@ class Agent:
         try:
             while not self.stop.is_set():
                 try:
-                    cmd=self.commands.get(timeout=.25)
-                    self.handle(cmd)
+                    topic,cmd=self.commands.get(timeout=.25)
+                    if topic==ROOT+"docker/selection/set":
+                        self.handle_visibility(cmd)
+                    else:
+                        self.handle(cmd)
                     next_poll=0
                 except queue.Empty:
                     pass
                 if time.monotonic() >= next_poll:
                     data,prev=get_metrics(prev)
                     self.publish("metrics",data,True)
-                    items,docker_monitoring=all_services(self.c)
+                    items,docker_monitoring,catalog=all_services(self.c,self.visibility)
                     self.publish("services",{"items":items,"docker_monitoring":docker_monitoring},True)
+                    self.publish("docker/catalog",catalog,True)
                     next_poll=time.monotonic()+self.c["interval_seconds"]
         finally:
             try:
@@ -184,9 +224,10 @@ class Agent:
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--config",required=True)
+    p.add_argument("--visibility-file",type=Path,default=Path("/var/lib/zatch/docker-visibility.json"))
     args=p.parse_args()
     logging.basicConfig(level=logging.INFO)
-    a=Agent(load_config(args.config))
+    a=Agent(load_config(args.config),args.visibility_file)
     for sig in (signal.SIGTERM,signal.SIGINT):
         signal.signal(sig,lambda *_:a.stop.set())
     a.run()

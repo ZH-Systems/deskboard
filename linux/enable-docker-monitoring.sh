@@ -12,8 +12,8 @@ config=json.loads(Path("/opt/zatch/config.json").read_text())
 if config.get("docker_enabled") and config.get("docker_restart_allowlist"):
     raise SystemExit("Existing Docker restart macros configured. Keep direct mode or review and remove the allowlist before switching to read-only monitoring.")
 PY
-install -o root -g zatch -m 0640 agent.py protocol.py docker_snapshot.py /opt/zatch/
-install -m 0644 zatch-docker-snapshot.service zatch-docker-snapshot.timer /etc/systemd/system/
+install -o root -g zatch -m 0640 agent.py protocol.py docker_snapshot.py docker_visibility.py /opt/zatch/
+install -m 0644 zatch-agent.service zatch-docker-snapshot.service zatch-docker-snapshot.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl start zatch-docker-snapshot.service
 systemctl enable --now zatch-docker-snapshot.timer

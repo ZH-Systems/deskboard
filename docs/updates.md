@@ -33,6 +33,45 @@ Add-AppxPackage "C:\path\to\ZatchBridge-x64.msix"
 Do not uninstall the existing app before an upgrade. If rebuilding locally,
 `windows/packaging/Build-MSIX.ps1 -CertificateThumbprint YOUR_THUMBPRINT` can sign during packaging. If the private key is missing, follow the local certificate creation/trust steps in the README; never import a signing certificate into the Root store.
 
+## Docker container visibility (1.2.4.0+)
+
+This feature filters the Linux services data **before** it reaches the display,
+so it works with the existing firmware. Container CPU/RAM/writable-layer stats
+still require firmware 1.3.0 or newer. The filter controls visibility only, not
+Docker lifecycle or resource collection.
+
+On the existing Linux server with read-only Docker monitoring enabled:
+
+```bash
+cd ~/deskboard
+git pull --ff-only
+sudo ./linux/enable-docker-monitoring.sh
+cd broker
+docker compose up -d --force-recreate mqtt
+```
+
+This upgrades only the Zatch collector/agent and applies three narrow new MQTT
+topics to the existing broker. Do not rerun broker bootstrap; certificates and
+credentials remain unchanged. The existing MQTT service is briefly restarted,
+not the monitored Docker containers.
+
+Install the 1.2.4.0 or newer Windows artifact using the bundled
+`Install-ZatchBridge.cmd`. In the running companion, open **Docker containers**.
+Choose **Show selected containers only**, tick the containers to display
+(search is optional), and click **Apply to Deskboard**. The dialog confirms
+after the Linux agent saves the selection. Services refresh on the next poll.
+Select **Automatically show all containers** and apply to restore the default.
+An empty selected list hides all Docker rows but leaves configured HTTP health
+checks. Refresh list loads the current inventory and saved preferences.
+
+The full selectable inventory is bounded to 128 names; at most 32 total
+services are sent to the ESP32, including reserved slots for health checks.
+Saved names survive container recreation with the same name, including temporarily
+missing containers. Long container names use stable shortened labels to match
+the display bound. The unprivileged agent writes
+`/var/lib/zatch/docker-visibility.json` atomically in its systemd state directory.
+The collector retains the same fixed read-only Docker commands.
+
 ## Windows companion firmware updates (1.2.0.0+)
 
 For the one-time migration from earlier firmware, update the existing Linux clone,

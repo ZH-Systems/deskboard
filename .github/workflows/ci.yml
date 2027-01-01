@@ -99,6 +99,7 @@ jobs:
           }
       - run: dotnet run --project windows/tests/IdfEnvironmentTests/IdfEnvironmentTests.csproj -c Release
       - run: dotnet run --project windows/tests/PasswordPublisherTests/PasswordPublisherTests.csproj -c Release
+      - run: dotnet run --project windows/tests/DockerVisibilityTests/DockerVisibilityTests.csproj -c Release
       - run: dotnet build windows/ZatchBridge/ZatchBridge.csproj -c Release
       - run: python windows/packaging/make-assets.py windows/out/Assets
       - name: MSIX package (unsigned)

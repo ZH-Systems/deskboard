@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from docker_snapshot import collect, read_snapshot, write_snapshot, byte_size, percent, DOCKER
+from docker_snapshot import collect, read_snapshot, write_snapshot, byte_size, percent, DOCKER, MAX_INVENTORY, MAX_SNAPSHOT_BYTES
 
 A, B, C = "a"*64, "b"*64, "c"*64
 INVENTORY = [
@@ -39,6 +39,20 @@ class SnapshotTests(unittest.TestCase):
             DOCKER+["stats","--no-stream","--no-trunc","--format","{{json .}}"],
             DOCKER+["ps","-a","--no-trunc","--size","--format","{{json .}}"],
         ])
+
+    def test_inventory_beyond_old_display_limit(self):
+        inventory=[{"ID":f"{i:064x}","Names":f"container-{i:03}","State":"running"}
+                   for i in range(MAX_INVENTORY+4)]
+        with patch("docker_snapshot.subprocess.run",side_effect=[output(inventory),output([]),output([])]):
+            items,_=collect(now=100)
+        self.assertEqual(len(items),MAX_INVENTORY)
+        self.assertEqual(items[-1]["name"],"container-127")
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"containers.json"
+            write_snapshot(path,{"ts":100,"ok":True,"items":items})
+            self.assertEqual(read_snapshot(str(path),now=110),(items,"enabled"))
+            path.write_bytes(b"x"*(MAX_SNAPSHOT_BYTES+1))
+            self.assertEqual(read_snapshot(str(path),now=110),([],"unavailable"))
 
     def test_storage_cache_and_replaced_container(self):
         cache={"attempt":100,"ts":100,"sizes":{A:1000}}

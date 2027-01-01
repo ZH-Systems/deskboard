@@ -13,7 +13,7 @@ public partial class OtaWindow : Window
         InitializeComponent();bridge=getBridge;
         var settings=OtaSettings.Read();
         RepoBox.Text=settings.Repository;IdfBox.Text=settings.IdfDirectory;
-        ToolsBox.Text=settings.ToolsDirectory;PythonBox.Text=settings.PythonEnvironment;ServerBox.Text=settings.Server;
+        ToolsBox.Text=settings.ToolsDirectory;PythonBox.Text=settings.PythonEnvironment;ServerBox.Text=settings.Server;FingerprintBox.Text=settings.HostFingerprint;
         timer.Tick+=(_,_)=>RefreshStatus();
         Loaded+=(_,_)=>{RefreshStatus();timer.Start();};
         Closed+=(_,_)=>timer.Stop();
@@ -21,19 +21,19 @@ public partial class OtaWindow : Window
     private void RefreshStatus()
     {
         var report=bridge()?.CurrentDevice;
-        DeviceStatus.Text=report==null?"No fresh device status (check bridge, broker ACL or firmware version).":
+        DeviceStatus.Text=report==null?"No fresh device heartbeat. On 1.2.0, install the published firmware from the touchscreen once; otherwise check broker ACL and bridge.":
             report.Description+(report.Busy?" | Updating":"");
         PublishedStatus.Text=published==null?"None":$"{published.Version} | Build {published.Build}";
         InstallButton.IsEnabled=!busy&&published!=null&&report?.Verified==true&&!report.Busy;
     }
     private OtaSettings GetSettings()=>new(){
         Repository=RepoBox.Text.Trim(),IdfDirectory=IdfBox.Text.Trim(),
-        ToolsDirectory=ToolsBox.Text.Trim(),PythonEnvironment=PythonBox.Text.Trim(),Server=ServerBox.Text.Trim()
+        ToolsDirectory=ToolsBox.Text.Trim(),PythonEnvironment=PythonBox.Text.Trim(),Server=ServerBox.Text.Trim(),HostFingerprint=FingerprintBox.Text.Trim()
     };
     private void SetBusy(bool value)
     {
         busy=value;
-        RepoBox.IsEnabled=IdfBox.IsEnabled=ToolsBox.IsEnabled=PythonBox.IsEnabled=ServerBox.IsEnabled=CleanBox.IsEnabled=!value;
+        RepoBox.IsEnabled=IdfBox.IsEnabled=ToolsBox.IsEnabled=PythonBox.IsEnabled=ServerBox.IsEnabled=PasswordBox.IsEnabled=FingerprintBox.IsEnabled=CleanBox.IsEnabled=!value;
         BuildInstallButton.IsEnabled=PublishButton.IsEnabled=!value;RefreshStatus();
     }
     private async Task PerformAsync(bool build,bool install)
@@ -47,8 +47,10 @@ public partial class OtaWindow : Window
         try
         {
             if(build){
-                ProgressStatus.Text="Building and publishing in the opened console...";
-                published=await FirmwarePublisher.PublishAsync(GetSettings(),CleanBox.IsChecked==true);
+                string password=PasswordBox.Password;
+                PasswordBox.Clear();
+                published=await FirmwarePublisher.PublishAsync(GetSettings(),CleanBox.IsChecked==true,password,
+                    s=>Dispatcher.InvokeAsync(()=>ProgressStatus.Text=s));
                 RefreshStatus();ProgressStatus.Text=$"Published {published.Version} ({published.Build}).";
             }
             if(install)
@@ -56,7 +58,7 @@ public partial class OtaWindow : Window
                 var image=published??throw new InvalidOperationException("Build and publish firmware first.");
                 var b=bridge()??throw new InvalidOperationException("Start the Windows bridge first. The image remains published.");
                 if(b.CurrentDevice==null){
-                    ProgressStatus.Text=$"Published {image.Version}. No remote-update status yet. Install on the touchscreen once, then reopen this window.";
+                    ProgressStatus.Text=$"Published and HTTPS verified {image.Version} (build {image.Build}), not installed. On firmware 1.2.0, tap Settings > Install firmware update > Update on the ESP32. After reboot check the device heartbeat or compare the build ID in Settings.";
                     return;
                 }
                 await b.InstallFirmwareAsync(image,s=>Dispatcher.Invoke(()=>ProgressStatus.Text=s),CancellationToken.None);

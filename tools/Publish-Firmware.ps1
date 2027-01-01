@@ -3,11 +3,13 @@ param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*$')][string]$Server,
     [switch]$InitialFlash,
     [switch]$CleanBuild,
+    [switch]$BuildOnly,
     [string]$ResultFile,
     [string]$Port="COM6",
     [ValidatePattern('^https://[A-Za-z0-9.-]+:[1-9][0-9]{0,4}/firmware\.bin$')][string]$OtaUrl
 )
 $ErrorActionPreference="Stop"
+if($BuildOnly -and ($InitialFlash -or !$ResultFile)){throw "-BuildOnly requires -ResultFile and cannot be used with -InitialFlash."}
 $root=Split-Path $PSScriptRoot -Parent
 Push-Location (Join-Path $root "firmware")
 try {
@@ -64,6 +66,12 @@ try {
     }
     $hash=(Get-FileHash $image -Algorithm SHA256).Hash.ToLowerInvariant()
     if($hash -ne $identity.sha256){throw "Image changed after validation; nothing published"}
+    # Password-mode companion handles SSH itself, after the child process exits.
+    # ResultFile here means built and validated only, not published.
+    if($BuildOnly){
+        $identity | ConvertTo-Json -Compress | Set-Content -LiteralPath $ResultFile -Encoding UTF8
+        return
+    }
     # Images embed private configuration. Keep the SSH staging directory owner-only.
     ssh $Server 'umask 077; mkdir -p "$HOME/deskboard-ota-stage" && chmod 700 "$HOME/deskboard-ota-stage"'
     if($LASTEXITCODE -ne 0){throw "SSH staging setup failed"}
@@ -72,6 +80,9 @@ try {
     if($LASTEXITCODE -ne 0){throw "Firmware upload failed"}
     ssh -t $Server "sudo /usr/bin/python3 /opt/zatch-ota/publish.py ~/deskboard-ota-stage/$file $hash && rm -f ~/deskboard-ota-stage/$file"
     if($LASTEXITCODE -ne 0){throw "Server rejected firmware; private staging file retained for inspection"}
+    # Verify what the configured, authenticated HTTPS endpoint actually serves.
+    python (Join-Path $root "ota/verify_endpoint.py") --sdkconfig sdkconfig --ca main/ca.pem --sha256 $hash
+    if($LASTEXITCODE -ne 0){throw "Server accepted firmware, but HTTPS verification failed. Do not install until resolved."}
     # Return the verified identity only after the server accepted the exact image.
     if($ResultFile){
         $identity | ConvertTo-Json -Compress | Set-Content -LiteralPath $ResultFile -Encoding UTF8

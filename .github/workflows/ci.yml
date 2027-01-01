@@ -26,6 +26,17 @@ jobs:
       - run: python -m unittest discover -s firmware/tests -v
       - run: python -m compileall -q linux ota
       - run: bash -n broker/bootstrap.sh linux/install.sh ota/install.sh linux/enable-docker-monitoring.sh
+  password-publisher:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Ensure OpenSSH server available
+        run: |
+          if [ ! -x /usr/sbin/sshd ]; then sudo apt-get update && sudo apt-get install -y openssh-server; fi
+      - run: bash tools/test-password-publisher.sh
   broker:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -87,6 +98,7 @@ jobs:
             if($errors){throw ($errors | Out-String)}
           }
       - run: dotnet run --project windows/tests/IdfEnvironmentTests/IdfEnvironmentTests.csproj -c Release
+      - run: dotnet run --project windows/tests/PasswordPublisherTests/PasswordPublisherTests.csproj -c Release
       - run: dotnet build windows/ZatchBridge/ZatchBridge.csproj -c Release
       - run: python windows/packaging/make-assets.py windows/out/Assets
       - name: MSIX package (unsigned)

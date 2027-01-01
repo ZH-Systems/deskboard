@@ -160,6 +160,8 @@ The core command-centre features are implemented in source. Deployment dashboard
 
 ### Firmware control from Windows and container statistics
 
+Zatch Bridge 1.2.3.0 adds optional one-entry SSH/sudo password authentication (operation-only, never saved) and exact HTTPS image verification. The first migration from 1.2.0 still requires a touchscreen update; see [OTA troubleshooting](docs/updates.md).
+
 Firmware 1.3.0-emerald and Zatch Bridge MSIX 1.2.0.0 add **Firmware updates**
 with local build/publish/install and verified-running-build tracking. Follow
 [the one-time migration steps](docs/updates.md#windows-companion-firmware-updates-1200)

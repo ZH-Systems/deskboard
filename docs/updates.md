@@ -65,13 +65,49 @@ in the previously working ESP-IDF PowerShell and enter that directory in the
 companion (not the python.exe file). This avoids picking the global system
 Python version, and does not install Python or change global environment variables.
 
+Companion 1.2.3.0+ offers an optional masked **Server password** field. Enter
+the Linux login password once when SSH password authentication and sudo use the
+same password. The password is used in memory for the current operation only;
+it is not written to ota-settings.json, a command line, environment variables,
+logs, the build console or the firmware. The UI clears it when starting the
+operation. SSH.NET uses a single host-verified SSH connection for upload and
+sudo authentication. No sudo policy or server permissions are changed. Leave
+the field blank for native interactive OpenSSH (SSH keys, different sudo password,
+MFA, custom SSH configuration).
+
+The bridge uses matching keys in the current user's OpenSSH known_hosts files
+through ssh-keygen. If no matching trusted key exists, verify the host key
+directly on the Linux server, for example:
+```bash
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+Copy only the `SHA256:...` fingerprint into **SSH host fingerprint**. Never
+accept a changed key solely because a remote connection presented it.
+
 Select **Build, publish & install**. The visible PowerShell console initializes
 the existing ESP-IDF installation, fast-forward pulls the configured clone,
-builds with its existing private CA/sdkconfig, and publishes over SSH using the
-existing server-side validator. Complete any credential prompts in that console.
+and builds with its existing private CA/sdkconfig. With password mode enabled,
+it returns the validated build identity to the companion, which uploads and
+publishes using the same root-owned server validator. With password mode blank,
+publication happens in the original interactive console. Both paths verify the
+full image SHA256 downloaded from the HTTPS endpoint configured in sdkconfig
+using the display credential and pinned CA before recording publication success.
+This is a Windows-to-server check, not proof that the older display has installed
+the image. Complete any unrelated Git authentication prompts in the build console.
 The firmware is not built in public CI for deployment. When moving from firmware
 older than 1.3.0, the companion cannot receive a device heartbeat yet: install
-the published image once using Settings on the touchscreen. No USB flash is needed.
+the published image once using Settings on the touchscreen. No USB flash is needed
+for that migration if the old updater and its HTTPS endpoint are working.
+If the display remains on 1.2.0, check the published version and build on Linux:
+```bash
+cd ~/deskboard
+git pull --ff-only
+sudo python3 ota/inspect_image.py /var/lib/zatch-ota/firmware.bin
+sudo journalctl -u zatch-ota -n 30 --no-pager
+```
+Compare the served build with the companion's last published build. If the
+device downloaded the correct image but reverted, inspect the ESP-IDF serial
+boot log for validation or MQTT rollback errors. Do not disable rollback.
 After the device reports firmware 1.3.0 or newer, subsequent updates can be
 requested entirely from Windows. **Build & publish only** and **Install last
 published** are also available. Do not replace the server image while an install

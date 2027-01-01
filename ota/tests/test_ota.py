@@ -16,6 +16,7 @@ from publish import publish, validate, MAX_IMAGE
 from inspect_image import inspect
 from check_bind import private_endpoint, check_available
 from server import make_handler, PrivateHTTPServer
+from verify_endpoint import verify_endpoint, read_config
 
 
 def image_bytes():
@@ -127,6 +128,14 @@ class HttpsTests(unittest.TestCase):
                     self.assertEqual(request(method="POST")[0], 501)
                     self.assertEqual(request(), (200, data, str(len(data))))
                     self.assertEqual(request(method="HEAD"), (200, b"", str(len(data))))
+                    config_path=root/"sdkconfig"
+                    config_path.write_text(f'CONFIG_ZATCH_OTA_URL="https://localhost:{server.server_port}/firmware.bin"\nCONFIG_ZATCH_BROKER_PASSWORD="secret"\n')
+                    config=read_config(config_path)
+                    self.assertEqual(verify_endpoint(config, cert, hashlib.sha256(data).hexdigest()), inspect(data))
+                    with self.assertRaisesRegex(ValueError,"not serving the exact"):
+                        verify_endpoint(config, cert, "0"*64)
+                    with self.assertRaisesRegex(ValueError,"HTTP 401"):
+                        verify_endpoint({**config,"CONFIG_ZATCH_BROKER_PASSWORD":"wrong"}, cert, hashlib.sha256(data).hexdigest())
                     with self.assertRaises(ssl.SSLCertVerificationError):
                         request(context=ssl.create_default_context())
                 finally:

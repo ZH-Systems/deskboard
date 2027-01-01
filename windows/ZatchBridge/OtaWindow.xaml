@@ -1,9 +1,10 @@
 <Window x:Class="ZatchBridge.OtaWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Deskboard firmware updates" Width="670" Height="625" MinWidth="580" MinHeight="530"
+        Title="Deskboard firmware updates" Width="670" Height="730" MinWidth="580" MinHeight="530"
         WindowStartupLocation="CenterOwner" Background="#071B14" Foreground="#F1FFF6">
     <Window.Resources>
         <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
         <Style TargetType="TextBox"><Setter Property="Padding" Value="8,6"/><Setter Property="Margin" Value="0,4,0,11"/><Setter Property="Background" Value="#102D22"/><Setter Property="Foreground" Value="#F1FFF6"/><Setter Property="BorderBrush" Value="#28654A"/></Style>
+        <Style TargetType="PasswordBox"><Setter Property="Padding" Value="8,6"/><Setter Property="Margin" Value="0,4,0,11"/><Setter Property="Background" Value="#102D22"/><Setter Property="Foreground" Value="#F1FFF6"/><Setter Property="BorderBrush" Value="#28654A"/></Style>
         <Style TargetType="Button"><Setter Property="Padding" Value="12,9"/><Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Background" Value="#176D48"/><Setter Property="Foreground" Value="#F1FFF6"/></Style>
     </Window.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -28,6 +29,11 @@
             <TextBox x:Name="PythonBox" ToolTip="Use the folder containing Scripts\python.exe, not the executable itself."/>
             <TextBlock Text="OTA server SSH login (username@host)"/>
             <TextBox x:Name="ServerBox"/>
+            <TextBlock Text="Server password (SSH and sudo, optional)"/>
+            <PasswordBox x:Name="PasswordBox" MaxLength="1024" ToolTip="Enter once per build. Never saved. Leave blank to use interactive SSH."/>
+            <TextBlock Text="SSH host fingerprint (optional if already trusted in OpenSSH)"/>
+            <TextBox x:Name="FingerprintBox" ToolTip="SHA256: fingerprint verified directly on the server. Existing OpenSSH known_hosts keys are used if blank."/>
+            <TextBlock Text="Password mode uses the same password for SSH and sudo. No password is stored. If the server uses SSH keys, MFA or a different sudo password, leave it blank." Foreground="#B5D9C5" Margin="0,0,0,12"/>
             <CheckBox x:Name="CleanBox" Content="Clean rebuild (only for troubleshooting)" Foreground="#F1FFF6" Margin="0,2,0,14"/>
             <WrapPanel>
                 <Button x:Name="BuildInstallButton" Click="BuildInstall_Click" Content="Build, publish &amp; install" FontWeight="SemiBold"/>
@@ -35,7 +41,7 @@
                 <Button x:Name="InstallButton" Click="Install_Click" Content="Install last published"/>
             </WrapPanel>
             <TextBlock x:Name="ProgressStatus" Text="Ready" FontWeight="SemiBold" Foreground="#80FFBD" Margin="0,7,0,8"/>
-            <TextBlock Text="The build console may ask for SSH or sudo authentication. The first upgrade from older firmware must be installed on the touchscreen once. Verified installation requires the running build ID to match." Foreground="#B5D9C5"/>
+            <TextBlock Text="The published image is verified against the configured HTTPS endpoint. If the device still runs 1.2.0, use Settings > Install firmware update > Update on the touchscreen once. A published image is not an installed update." Foreground="#B5D9C5"/>
         </StackPanel>
     </ScrollViewer>
 </Window>

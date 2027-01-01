@@ -13,6 +13,7 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms"/>
     <Using Remove="System.Drawing"/>
+    <PackageReference Include="SSH.NET" Version="2026.0.1"/>
     <PackageReference Include="MQTTnet" Version="4.3.7.1207"/>
     <None Update="config.example.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

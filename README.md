@@ -157,3 +157,18 @@ GitHub Actions builds Linux, ESP-IDF firmware and Windows/MSIX. Actual display b
 ## Current boundaries
 
 The core command-centre features are implemented in source. Deployment dashboard, calendar/weather, persistent profiles, remote notification dismissal/replies, and standalone Discord bot or Microsoft Graph ingestion are not part of this first hardware build. Add those separately after hardware acceptance. 
+
+### Firmware control from Windows and container statistics
+
+Firmware 1.3.0-emerald and Zatch Bridge MSIX 1.2.0.0 add **Firmware updates**
+with local build/publish/install and verified-running-build tracking. Follow
+[the one-time migration steps](docs/updates.md#windows-companion-firmware-updates-1200)
+to update the broker ACL and collector. After the initial touchscreen OTA,
+future installations can be requested directly from the companion; existing
+SSH/sudo prompts remain interactive.
+
+The Services tab displays per-container CPU (can exceed 100% on multiple cores),
+RAM used/limit/percent and writable-layer storage. Storage excludes named
+volumes, bind mounts and shared image layers. Missing or stale measurements
+are shown as unavailable. Docker access remains confined to the read-only
+Linux snapshot collector.

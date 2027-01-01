@@ -1,0 +1,39 @@
+<Window x:Class="ZatchBridge.OtaWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Deskboard firmware updates" Width="670" Height="625" MinWidth="580" MinHeight="530"
+        WindowStartupLocation="CenterOwner" Background="#071B14" Foreground="#F1FFF6">
+    <Window.Resources>
+        <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+        <Style TargetType="TextBox"><Setter Property="Padding" Value="8,6"/><Setter Property="Margin" Value="0,4,0,11"/><Setter Property="Background" Value="#102D22"/><Setter Property="Foreground" Value="#F1FFF6"/><Setter Property="BorderBrush" Value="#28654A"/></Style>
+        <Style TargetType="Button"><Setter Property="Padding" Value="12,9"/><Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Background" Value="#176D48"/><Setter Property="Foreground" Value="#F1FFF6"/></Style>
+    </Window.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="22">
+            <TextBlock Text="Firmware updates" FontSize="26" FontWeight="Bold"/>
+            <TextBlock Text="Build locally, publish over SSH and install through your private HTTPS updater." Margin="0,7,0,16" Foreground="#B5D9C5"/>
+            <Border Background="#102D22" BorderBrush="#28654A" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Running on Deskboard" Foreground="#B5D9C5"/>
+                    <TextBlock x:Name="DeviceStatus" Text="Waiting for device status..." FontSize="16" Margin="0,4,0,10"/>
+                    <TextBlock Text="Last published from this PC" Foreground="#B5D9C5"/>
+                    <TextBlock x:Name="PublishedStatus" Text="None" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+            <TextBlock Text="Configured Git repository"/>
+            <TextBox x:Name="RepoBox"/>
+            <TextBlock Text="ESP-IDF framework folder (contains export.ps1)"/>
+            <TextBox x:Name="IdfBox"/>
+            <TextBlock Text="ESP-IDF tools folder (optional)"/>
+            <TextBox x:Name="ToolsBox"/>
+            <TextBlock Text="OTA server SSH login (username@host)"/>
+            <TextBox x:Name="ServerBox"/>
+            <CheckBox x:Name="CleanBox" Content="Clean rebuild (only for troubleshooting)" Foreground="#F1FFF6" Margin="0,2,0,14"/>
+            <WrapPanel>
+                <Button x:Name="BuildInstallButton" Click="BuildInstall_Click" Content="Build, publish &amp; install" FontWeight="SemiBold"/>
+                <Button x:Name="PublishButton" Click="Publish_Click" Content="Build &amp; publish only"/>
+                <Button x:Name="InstallButton" Click="Install_Click" Content="Install last published"/>
+            </WrapPanel>
+            <TextBlock x:Name="ProgressStatus" Text="Ready" FontWeight="SemiBold" Foreground="#80FFBD" Margin="0,7,0,8"/>
+            <TextBlock Text="The build console may ask for SSH or sudo authentication. The first upgrade from older firmware must be installed on the touchscreen once. Verified installation requires the running build ID to match." Foreground="#B5D9C5"/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

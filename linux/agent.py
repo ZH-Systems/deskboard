@@ -71,7 +71,7 @@ def services(enabled):
         return [], "disabled"
     try:
         p = subprocess.run(["docker","ps","-a","--format","{{json .}}"], capture_output=True,text=True,check=True,timeout=5)
-        return [{"id":x["Names"],"name":x["Names"],"state":x["State"]} for x in (json.loads(l) for l in p.stdout.splitlines())][:32], "enabled"
+        return [{"id":x["Names"],"name":x["Names"],"state":x["State"],"kind":"docker"} for x in (json.loads(l) for l in p.stdout.splitlines())][:32], "enabled"
     except (OSError, subprocess.SubprocessError, ValueError, KeyError):
         LOG.warning("Docker status unavailable")
         return [], "unavailable"
@@ -84,7 +84,7 @@ def health_service(check):
             if 200<=response.status<400: state="up"
     except (OSError,ValueError):
         pass
-    return {"id":check["id"],"name":check["name"],"state":state}
+    return {"id":check["id"],"name":check["name"],"state":state,"kind":"health"}
 
 def all_services(config):
     if config.get("docker_snapshot_file"):

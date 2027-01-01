@@ -60,6 +60,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(inspect(data, "1.2.0-emerald"), {
             "version": "1.2.0-emerald",
             "build": "000102030405",
+            "elf_sha256": bytes(range(32)).hex(),
             "sha256": hashlib.sha256(data).hexdigest(),
         })
         with self.assertRaisesRegex(ValueError, "version mismatch"):

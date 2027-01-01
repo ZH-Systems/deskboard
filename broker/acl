@@ -7,6 +7,9 @@ topic read zatch/v1/agents/+/notifications
 topic read zatch/v1/agents/+/results
 topic write zatch/v1/agents/windows/commands
 topic write zatch/v1/agents/linux/commands
+topic read zatch/v1/device/ota/request
+topic write zatch/v1/device/ota/result
+topic write zatch/v1/device/status
 
 user windows
 topic write zatch/v1/agents/windows/status
@@ -15,6 +18,9 @@ topic write zatch/v1/agents/windows/actions
 topic write zatch/v1/agents/windows/notifications
 topic write zatch/v1/agents/windows/results
 topic read zatch/v1/agents/windows/commands
+topic write zatch/v1/device/ota/request
+topic read zatch/v1/device/ota/result
+topic read zatch/v1/device/status
 
 user linux
 topic write zatch/v1/agents/linux/status

@@ -12,6 +12,7 @@
 #include <string.h>
 #include <time.h>
 #include <stdint.h>
+#include <math.h>
 
 #define MAX_NOTICES 30
 #define MAX_ACTIONS 20
@@ -54,7 +55,14 @@
 
 typedef struct {char id[97],label[64];int host;bool confirm;} action_t;
 typedef struct {char id[65],app[48],title[128],body[384];time_t ts;bool unread;} notice_t;
-typedef struct {char id[64],name[64],state[24];} service_t;
+typedef struct {
+    char id[64],name[64],state[24];bool docker;
+    double cpu,ram,ram_limit,ram_percent,storage;
+} service_t;
+typedef struct {lv_obj_t *cpu,*ram,*ram_heading,*storage;} service_view_t;
+static service_view_t service_views[MAX_SERVICES];
+static time_t services_ts;
+static bool service_metrics_dirty=true, last_services_fresh;
 typedef struct {bool online,metrics;time_t ts;double cpu,ram,disk,gpu,temp,rx,tx;action_t actions[MAX_ACTIONS];int count;} host_t;
 static host_t hosts[2];
 static notice_t notices[MAX_NOTICES];static int notice_count;
@@ -281,29 +289,80 @@ static void actions_page(void){
     }
 }
 static bool service_live(const service_t *s){return !strcmp(s->state,"running")||!strcmp(s->state,"up")||!strcmp(s->state,"healthy");}
+static bool services_fresh(void){
+    time_t age=time(NULL)-services_ts;
+    return eligible(1)&&services_ts>0&&age>=-10&&age<25;
+}
+static double service_number(const cJSON *data,const char *key,double max){
+    double v=num(data,key);return isfinite(v)&&v>=0&&v<=max?v:-1;
+}
+static void format_bytes(double n,char *out,size_t size){
+    const char *units[]={"B","KiB","MiB","GiB","TiB","PiB"};
+    if(n<0){snprintf(out,size,"--");return;}
+    int i=0;while(n>=1024&&i<5){n/=1024;i++;}
+    snprintf(out,size,i?"%.1f %s":"%.0f %s",n,units[i]);
+}
+static void services_refresh(void){
+    // The rendered row pointers are valid only when no inventory rebuild is pending.
+    if(page!=3||rendered_page!=3||data_dirty||dirty||idle_visible||sleep_cover||dialog||detail_overlay)return;
+    bool live=services_fresh();
+    for(int i=0;i<service_count;i++){
+        const service_t *s=&services[i];service_view_t *v=&service_views[i];
+        if(!s->docker||!v->cpu)continue;
+        char line[96],used[28],limit[28];
+        if(live&&s->cpu>=0)snprintf(line,sizeof(line),"%.1f%%",s->cpu);
+        else snprintf(line,sizeof(line),"--");
+        text_changed(v->cpu,line);
+        if(live&&s->ram_percent>=0)snprintf(line,sizeof(line),"RAM  %.1f%%",s->ram_percent);
+        else snprintf(line,sizeof(line),"RAM");
+        text_changed(v->ram_heading,line);
+        format_bytes(live?s->ram:-1,used,sizeof(used));
+        format_bytes(live?s->ram_limit:-1,limit,sizeof(limit));
+        if(live&&s->ram>=0&&s->ram_limit>=0)snprintf(line,sizeof(line),"%s / %s",used,limit);
+        else snprintf(line,sizeof(line),"%s",used);
+        text_changed(v->ram,line);
+        format_bytes(live?s->storage:-1,line,sizeof(line));
+        text_changed(v->storage,line);
+    }
+    service_metrics_dirty=false;
+}
 static void services_page(void){
+    memset(service_views,0,sizeof(service_views));
     int running=0;for(int i=0;i<service_count;i++)if(service_live(&services[i]))running++;
+    const bool live=services_fresh();
     char summary[96];
     snprintf(summary,sizeof(summary),"%d up / %d monitored",running,service_count);
     label(body,"Linux services",10,10,380,F24,TEXT);
-    lv_obj_t *count=label(body,summary,398,15,355,F16,eligible(1)?GREEN:MUTED);
+    lv_obj_t *count=label(body,summary,398,15,355,F16,live?GREEN:MUTED);
     lv_obj_set_style_text_align(count,LV_TEXT_ALIGN_RIGHT,0);
-    if(!eligible(1))label(body,"Linux agent offline. Last-known status may be stale.",10,47,740,F16,AMBER);
+    if(!live)label(body,"Linux services offline or stale. Metrics hidden.",10,47,740,F16,AMBER);
     else if(!strcmp(docker_monitoring,"unavailable"))label(body,"Docker data unavailable. Check the server collector.",10,47,740,F16,AMBER);
     else if(!service_count&&!strcmp(docker_monitoring,"enabled"))label(body,"No containers or health checks found.",10,47,740,F16,MUTED);
     else if(!service_count)label(body,"Docker monitoring is off. Enable it on the Linux server.",10,47,740,F16,MUTED);
-    else label(body,"Container state and configured health checks",10,47,740,F16,MUTED);
+    else label(body,"CPU / RAM live; writable storage excludes volumes and mounts.",10,47,740,F16,MUTED);
+    int y=79;
     for(int i=0;i<service_count;i++){
-        service_t *s=&services[i];lv_obj_t *p=panel(body,8,79+i*60,756,52);
-        uint32_t accent=!eligible(1)?MUTED:service_live(s)?GREEN:AMBER;
+        service_t *s=&services[i];service_view_t *v=&service_views[i];
+        lv_obj_t *p=panel(body,8,y,756,s->docker?105:52);
+        y+=s->docker?113:60;
+        uint32_t accent=!live?MUTED:service_live(s)?GREEN:AMBER;
         lv_obj_t *dot=panel(p,14,21,10,10);
         lv_obj_set_style_bg_color(dot,lv_color_hex(accent),0);
         lv_obj_set_style_border_width(dot,0,0);lv_obj_set_style_radius(dot,5,0);
-        lv_obj_t *name=label(p,s->name,36,14,490,F20,TEXT);
+        lv_obj_t *name=label(p,s->name,36,12,490,F20,TEXT);
         lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
-        lv_obj_t *state=label(p,s->state,550,16,188,F16,accent);
+        lv_obj_t *state=label(p,s->state,550,15,188,F16,accent);
         lv_obj_set_style_text_align(state,LV_TEXT_ALIGN_RIGHT,0);
+        if(s->docker){
+            label(p,"CPU",14,43,140,F16,MUTED);
+            v->cpu=label(p,"--",14,66,146,F20,TEXT);
+            v->ram_heading=label(p,"RAM",176,43,326,F16,MUTED);
+            v->ram=label(p,"--",176,66,326,F20,TEXT);
+            label(p,"Writable storage",518,43,222,F16,MUTED);
+            v->storage=label(p,"--",518,66,222,F20,TEXT);
+        }
     }
+    service_metrics_dirty=true;
 }
 // Three full-width rows let every region use the same large numeral font.
 static void make_world_card(lv_obj_t *parent,desk_zone_t zone,const char *title,int y,uint32_t color){
@@ -409,6 +468,7 @@ static void render(void){
     if(page==0)overview();else if(page==1)inbox_page();else if(page==2)actions_page();else if(page==3)services_page();else settings_page();
     lv_obj_update_layout(body);lv_obj_scroll_to_y(body,scroll,LV_ANIM_OFF);rendered_page=page;
     if(page==0)overview_refresh();
+    if(page==3)services_refresh();
 }
 static void dismiss_toast(void){if(toast){lv_obj_del(toast);toast=NULL;}}
 static void toast_click(lv_event_t *e){(void)e;dismiss_toast();leave_idle();page=1;dirty=true;}
@@ -467,16 +527,27 @@ void dashboard_update(const char *host,const char *kind,const cJSON *data){
     }else if(!strcmp(kind,"services")&&h==1){
         static service_t staged[MAX_SERVICES];int count=0;memset(staged,0,sizeof(staged));
         char monitoring[16];str(monitoring,sizeof(monitoring),data,"docker_monitoring");
+        services_ts=(time_t)num(data,"ts");
         const cJSON *item;cJSON_ArrayForEach(item,field(data,"items")){
             if(count>=MAX_SERVICES)break;
             service_t *s=&staged[count];str(s->id,sizeof(s->id),item,"id");str(s->name,sizeof(s->name),item,"name");str(s->state,sizeof(s->state),item,"state");
+            char kind[16];str(kind,sizeof(kind),item,"kind");s->docker=!strcmp(kind,"docker");
+            s->cpu=service_number(item,"cpu_percent",100000);
+            s->ram=service_number(item,"memory_bytes",9007199254740991.0);
+            s->ram_limit=service_number(item,"memory_limit_bytes",9007199254740991.0);
+            s->ram_percent=service_number(item,"memory_percent",100000);
+            s->storage=service_number(item,"storage_bytes",9007199254740991.0);
             if(s->name[0])count++;
         }
-        if(count!=service_count||memcmp(services,staged,count*sizeof(service_t))||strcmp(monitoring,docker_monitoring)){
-            memcpy(services,staged,count*sizeof(service_t));service_count=count;
-            snprintf(docker_monitoring,sizeof(docker_monitoring),"%s",monitoring);
-            if(page==3)data_dirty=true;
+        bool structural=count!=service_count||strcmp(monitoring,docker_monitoring);
+        for(int i=0;i<count&&!structural;i++){
+            service_t *a=&services[i],*b=&staged[i];
+            structural=strcmp(a->id,b->id)||strcmp(a->name,b->name)||strcmp(a->state,b->state)||a->docker!=b->docker;
         }
+        memcpy(services,staged,count*sizeof(service_t));service_count=count;
+        snprintf(docker_monitoring,sizeof(docker_monitoring),"%s",monitoring);
+        service_metrics_dirty=true;
+        if(structural&&page==3)data_dirty=true;
     }else if(!strcmp(kind,"notifications")){
         notice_t n={0};str(n.id,sizeof(n.id),data,"id");str(n.app,sizeof(n.app),data,"app");str(n.title,sizeof(n.title),data,"title");str(n.body,sizeof(n.body),data,"body");
         if(!n.id[0]||!n.app[0])return;
@@ -514,6 +585,11 @@ void dashboard_tick(bool broker,bool sync){
             if(page==2||(page==3&&i==1))data_dirty=true;
         }
     }
+    bool services_live_now=services_fresh();
+    if(services_live_now!=last_services_fresh){
+        last_services_fresh=services_live_now;service_metrics_dirty=true;
+        if(page==3)data_dirty=true;
+    }
     if(toast&&esp_timer_get_time()>toast_until&&!board_touch_active())dismiss_toast();
     uint32_t inactive=lv_disp_get_inactive_time(lv_disp_get_default());
     if(!idle_visible&&!sleep_cover&&!dialog&&!detail_overlay&&!toast&&!board_touch_active()
@@ -548,4 +624,5 @@ void dashboard_tick(bool broker,bool sync){
     // changes wait until the touch and scroll gesture has completed.
     if(dirty|| (data_dirty&&!board_touch_active()&&inactive>=250&&!lv_obj_is_scrolling(body)))render();
     if(overview_dirty||second_changed)overview_refresh();
+    if(service_metrics_dirty)services_refresh();
 }

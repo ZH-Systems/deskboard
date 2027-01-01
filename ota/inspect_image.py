@@ -16,6 +16,7 @@ def inspect(data: bytes, expected_version: str | None = None) -> dict:
         )
     return {
         "version": version,
+        "elf_sha256": data[176:208].hex(),
         "build": data[176:182].hex(),  # same 6-byte ELF SHA prefix displayed in Settings
         "sha256": sha256,
     }

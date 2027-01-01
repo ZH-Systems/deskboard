@@ -22,6 +22,50 @@
    If rebuilding locally instead, run `windows/packaging/Build-MSIX.ps1 -CertificateThumbprint YOUR_THUMBPRINT`. Do not uninstall the old package: replacing it in place preserves Package Family Name and LocalState. If the private key is missing, use the local certificate creation/trust steps in the README. Never import a signing certificate into the Root store.
 3. Open Zatch Bridge. A configured installation connects automatically; open Start > Zatch Bridge again to restore its minimized window. Check the startup setting and notification access. If Windows previously denied notification access or startup, explicitly grant the needed permission. Startup launches only for the signed-in user, not before logon. A user or administrator can disable it from Windows Startup Apps.
 
+## Windows companion firmware updates (1.2.0.0+)
+
+For the one-time migration from earlier firmware, update the existing Linux clone,
+restart only the broker container to apply the new topic ACL, and refresh the
+read-only Docker collector if enabled:
+
+```bash
+cd ~/deskboard
+git pull --ff-only
+sudo ./linux/enable-docker-monitoring.sh
+cd broker
+docker compose up -d --force-recreate mqtt
+```
+
+Do not rerun broker bootstrap or change certificates/credentials. The broker
+restart briefly disconnects clients; they reconnect automatically. The HTTPS
+OTA server and URL are unchanged.
+
+Install the new Windows MSIX in place with the same existing signing certificate
+(see above). Open **Firmware updates** in Zatch Bridge. Enter the existing
+configured firmware clone (e.g. `C:\Dev\deskboard`), ESP-IDF framework directory
+containing export.ps1, tools directory if needed, and SSH target (e.g.
+`zach@192.168.68.66`). The companion remembers these paths, not SSH or sudo passwords.
+
+Select **Build, publish & install**. The visible PowerShell console initializes
+the existing ESP-IDF installation, fast-forward pulls the configured clone,
+builds with its existing private CA/sdkconfig, and publishes over SSH using the
+existing server-side validator. Complete any credential prompts in that console.
+The firmware is not built in public CI for deployment. When moving from firmware
+older than 1.3.0, the companion cannot receive a device heartbeat yet: install
+the published image once using Settings on the touchscreen. No USB flash is needed.
+After the device reports firmware 1.3.0 or newer, subsequent updates can be
+requested entirely from Windows. **Build & publish only** and **Install last
+published** are also available. Do not replace the server image while an install
+is in progress. If publication or installation fails, the dialog explains the
+failure; automatic retries are intentionally disabled.
+
+The companion matches the firmware's full ELF SHA256 against the publisher's
+validated image identity and waits for the device's authenticated, verified
+running-build report. A broker acknowledgment or successful download is not
+treated as successful installation. Existing TLS and rollback protections
+remain. The Windows MQTT credential now authorizes only this dedicated OTA
+request in addition to its existing permissions; keep it private.
+
 ## One-time OTA setup
 
 The previous firmware has two app slots but does not enable rollback or automatically select an HTTPS server. **One final USB flash is required for the matching bootloader and new updater.** Leave your existing private CA and sdkconfig in place.

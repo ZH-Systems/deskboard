@@ -13,6 +13,18 @@ namespace ZatchBridge;
 public sealed class Bridge : IAsyncDisposable
 {
     private const string Root="zatch/v1/agents/windows/";
+    private const string DeviceRoot="zatch/v1/device/";
+    private DeviceReport? device;
+    private InstallAttempt? installAttempt;
+    public DeviceReport? CurrentDevice
+    {
+        get
+        {
+            var report=Volatile.Read(ref device);
+            return client.IsConnected&&report?.Fresh==true?report:null;
+        }
+    }
+
     private readonly Config config;
     private readonly IMqttClient client;
     private readonly X509Certificate2 ca;
@@ -62,7 +74,12 @@ public sealed class Bridge : IAsyncDisposable
     }
     private async Task Handle(MqttApplicationMessageReceivedEventArgs args)
     {
-        if(args.ApplicationMessage.Topic!=Root+"commands"||args.ApplicationMessage.Retain||args.ApplicationMessage.PayloadSegment.Count>4096)return;
+        if(args.ApplicationMessage.PayloadSegment.Count>4096)return;
+        string topic=args.ApplicationMessage.Topic;
+        if(topic==DeviceRoot+"status"||topic==DeviceRoot+"ota/result"){
+            HandleDeviceMessage(args);return;
+        }
+        if(topic!=Root+"commands"||args.ApplicationMessage.Retain)return;
         var (cmd,id,error)=commands.Parse(args.ApplicationMessage.PayloadSegment.ToArray());
         if(error=="duplicate"||id==null)return;
         if(error!=null){await TryResult(id,false,error);return;}
@@ -73,6 +90,92 @@ public sealed class Bridge : IAsyncDisposable
         }
         catch{await TryResult(id,false,"Action failed");}
         finally{commandGate.Release();}
+    }
+    private void HandleDeviceMessage(MqttApplicationMessageReceivedEventArgs args)
+    {
+        try
+        {
+            if(args.ApplicationMessage.Topic==DeviceRoot+"status")
+            {
+                var report=JsonSerializer.Deserialize<DeviceReport>(args.ApplicationMessage.PayloadSegment.ToArray());
+                if(report?.Fresh==true)Volatile.Write(ref device,report);
+                return;
+            }
+            if(args.ApplicationMessage.Retain)return;
+            var attempt=Volatile.Read(ref installAttempt);
+            if(attempt==null)return;
+            using var document=JsonDocument.Parse(args.ApplicationMessage.PayloadSegment.ToArray());
+            var root=document.RootElement;
+            if(root.GetProperty("v").GetInt32()!=1||root.GetProperty("id").GetString()!=attempt.Id)return;
+            long ts=root.GetProperty("ts").GetInt64(),now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if(ts<now-60||ts>now+10)return;
+            string? state=root.GetProperty("state").GetString();
+            if(state is not ("accepted" or "downloading" or "verifying" or "restarting" or "current" or "failed"))return;
+            string? detail=root.GetProperty("message").GetString();
+            attempt.Detail=detail;
+            attempt.State=state;
+        }
+        catch(Exception ex) when(ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or ArgumentException){}
+    }
+
+    public async Task InstallFirmwareAsync(FirmwareIdentity image,Action<string> onProgress,CancellationToken token)
+    {
+        if(!image.Valid)throw new InvalidOperationException("No valid published firmware identity.");
+        var running=CurrentDevice;
+        if(running==null)throw new InvalidOperationException("No fresh remote-update status from Deskboard. Install 1.3.0 on the touchscreen once and confirm the broker ACL was updated.");
+        if(running.Verified&&running.ElfSha256==image.ElfSha256)
+        {
+            onProgress($"Already running verified firmware {image.Version} ({image.Build}).");return;
+        }
+        if(running.Busy||!running.Verified)throw new InvalidOperationException("Deskboard is busy or verifying a boot; try after it is ready.");
+        var attempt=new InstallAttempt(Guid.NewGuid().ToString("N"));
+        if(Interlocked.CompareExchange(ref installAttempt,attempt,null)!=null)throw new InvalidOperationException("An install is already being tracked.");
+        try
+        {
+            using var linked=CancellationTokenSource.CreateLinkedTokenSource(token,cancellation.Token);
+            var ct=linked.Token;
+            long requested=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var request=new {v=1,id=attempt.Id,elf_sha256=image.ElfSha256,expires=requested+45};
+            var msg=new MqttApplicationMessageBuilder().WithTopic(DeviceRoot+"ota/request")
+                .WithPayload(JsonSerializer.Serialize(request)).WithRetainFlag(false)
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce).Build();
+            using(var sendTimeout=CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                sendTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+                await client.PublishAsync(msg,sendTimeout.Token);
+            }
+            onProgress("Install requested; waiting for Deskboard acknowledgment...");
+            long start=Environment.TickCount64;
+            string? last=null;
+            while(Environment.TickCount64-start<300000)
+            {
+                ct.ThrowIfCancellationRequested();
+                running=CurrentDevice;
+                // A successful download is not a successful install until the actual running ELF is confirmed.
+                if(running?.Verified==true&&running.ElfSha256==image.ElfSha256&&running.Ts>=requested)
+                {
+                    onProgress($"Verified installed: {running.Description}");return;
+                }
+                string? state=attempt.State;
+                if(state=="failed")throw new InvalidOperationException("Device rejected or failed the update: "+attempt.Detail);
+                if(state!=last)
+                {
+                    onProgress(state switch {
+                        "accepted"=>"Deskboard accepted the update.",
+                        "downloading"=>"Deskboard is downloading firmware...",
+                        "verifying"=>"Deskboard is verifying firmware...",
+                        "restarting"=>"Installed image; waiting for reboot and broker verification...",
+                        "current"=>"Checking the running firmware...",
+                        _=>"Waiting for Deskboard acknowledgment..."
+                    });last=state;
+                }
+                if(state==null&&Environment.TickCount64-start>=45000)
+                    throw new TimeoutException("No acknowledgment. Check the display and broker ACL. The request may have been received; do not retry blindly.");
+                await Task.Delay(1000,ct);
+            }
+            throw new TimeoutException("The requested running build was not verified within five minutes. Check the device and rollback logs before trying again.");
+        }
+        finally { Interlocked.CompareExchange(ref installAttempt,null,attempt); }
     }
     private async Task TryResult(string id,bool ok,string message)
     {try{await PublishAsync("results",new(){["id"]=id,["ok"]=ok,["message"]=message});}catch{}}
@@ -92,7 +195,11 @@ public sealed class Bridge : IAsyncDisposable
                     timeout.CancelAfter(TimeSpan.FromSeconds(15));
                     var result=await client.ConnectAsync(options,timeout.Token);
                     if(!client.IsConnected)throw new InvalidOperationException($"Broker refused ({result.ResultCode})");
-                    var subscription=new MqttClientSubscribeOptionsBuilder().WithTopicFilter(f=>f.WithTopic(Root+"commands").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)).Build();
+                    var subscription=new MqttClientSubscribeOptionsBuilder()
+                        .WithTopicFilter(f=>f.WithTopic(Root+"commands").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
+                        .WithTopicFilter(f=>f.WithTopic(DeviceRoot+"status").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
+                        .WithTopicFilter(f=>f.WithTopic(DeviceRoot+"ota/result").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
+                        .Build();
                     await client.SubscribeAsync(subscription,token);
                     await PublishAsync("status",new(){["online"]=true,["name"]="Windows workstation"},true);
                     await PublishAsync("actions",new(){["items"]=config.Macros.Select(m=>new{id=m.Id,label=m.Label,confirm=m.Confirm}).ToArray()},true);

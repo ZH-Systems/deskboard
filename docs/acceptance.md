@@ -34,3 +34,7 @@ The firmware and MSIX must be verified on the actual hardware and signed-in Wind
 - [ ] Stop HTTPS service during transfer; prior firmware must continue running and Settings must show failure. Start service and retry.
 - [ ] On a spare device, test a bootable image that cannot connect to MQTT; after two minutes of failed verification, it should rollback. A crash/reset before verification should also trigger rollback. Keep USB recovery available.
 - [ ] Confirm an unauthenticated HTTPS request gets 401 and only the exact firmware URL is served. OTA requires physical touchscreen confirmation; it is not MQTT-triggered.
+
+- [ ] After updating the collector, compare CPU/RAM and writable-layer storage for a running and stopped container with Docker CLI. Confirm metrics refresh without resetting scroll and become unavailable when snapshot is stale.
+- [ ] Install Bridge 1.2.0.0, apply the updated MQTT ACL, and install firmware 1.3.0 on the touchscreen. Confirm the companion reports the matching verified build.
+- [ ] Publish a different configured firmware build from the companion, request install, and confirm only the exact expected ELF boots and is reported verified. Test failed publish, mismatched published image and offline device separately; no automatic retry.

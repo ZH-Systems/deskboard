@@ -1,8 +1,9 @@
 # Run in ESP-IDF PowerShell, in your existing configured clone.
 param(
-    [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+$')][string]$Server,
+    [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*$')][string]$Server,
     [switch]$InitialFlash,
     [switch]$CleanBuild,
+    [string]$ResultFile,
     [string]$Port="COM6",
     [ValidatePattern('^https://[A-Za-z0-9.-]+:[1-9][0-9]{0,4}/firmware\.bin$')][string]$OtaUrl
 )
@@ -71,6 +72,10 @@ try {
     if($LASTEXITCODE -ne 0){throw "Firmware upload failed"}
     ssh -t $Server "sudo /usr/bin/python3 /opt/zatch-ota/publish.py ~/deskboard-ota-stage/$file $hash && rm -f ~/deskboard-ota-stage/$file"
     if($LASTEXITCODE -ne 0){throw "Server rejected firmware; private staging file retained for inspection"}
+    # Return the verified identity only after the server accepted the exact image.
+    if($ResultFile){
+        $identity | ConvertTo-Json -Compress | Set-Content -LiteralPath $ResultFile -Encoding UTF8
+    }
     Write-Host "Published firmware: $($identity.version) | Build: $($identity.build)"
     Write-Host "Image SHA256: $hash"
     Write-Host "On Deskboard, open Settings > Install firmware update. After reboot, confirm the version and build in Settings match the values above."

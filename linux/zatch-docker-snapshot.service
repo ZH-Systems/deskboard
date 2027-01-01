@@ -18,4 +18,4 @@ ProtectHome=true
 PrivateDevices=true
 RestrictAddressFamilies=AF_UNIX
 UMask=0027
-TimeoutStartSec=10
+TimeoutStartSec=22

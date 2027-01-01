@@ -88,6 +88,7 @@ public partial class MainWindow : Window
         if(bridge==null){MessageBox.Show("Start the bridge first.");return;}
         try{await bridge.SendTestAsync();}catch(Exception ex){MessageBox.Show(ex.Message);}
     }
+    private void Firmware_Click(object sender,RoutedEventArgs e)=>new OtaWindow(()=>bridge){Owner=this}.ShowDialog();
     private void Config_Click(object sender,RoutedEventArgs e)=>Process.Start(new ProcessStartInfo("notepad.exe",Config.FilePath){UseShellExecute=true});
     private void Folder_Click(object sender,RoutedEventArgs e)=>Process.Start(new ProcessStartInfo("explorer.exe",Config.SettingsFolder){UseShellExecute=true});
     private void Minimize_Click(object sender,RoutedEventArgs e)=>WindowState=WindowState.Minimized;

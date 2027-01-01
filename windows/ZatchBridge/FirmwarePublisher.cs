@@ -28,6 +28,7 @@ public sealed class OtaSettings
     public string Repository { get; set; } = "";
     public string IdfDirectory { get; set; } = "";
     public string ToolsDirectory { get; set; } = "";
+    public string PythonEnvironment { get; set; } = "";
     public string Server { get; set; } = "";
     private static string SettingsPath => Path.Combine(Config.SettingsFolder,"ota-settings.json");
     public static OtaSettings Read()
@@ -47,7 +48,7 @@ public sealed class OtaSettings
         try { server=Environment.UserName.ToLowerInvariant()+"@"+Config.Read().Broker; } catch {}
         return new(){Repository=Directory.Exists(@"C:\Dev\deskboard")?@"C:\Dev\deskboard":"",IdfDirectory=idf,ToolsDirectory=tools,Server=server};
     }
-    public void ValidateAndSave()
+    public string ValidateAndSave()
     {
         if(!Path.IsPathFullyQualified(Repository)||!Directory.Exists(Repository)||
            !File.Exists(Path.Combine(Repository,"tools","Publish-Firmware.ps1"))||
@@ -60,8 +61,11 @@ public sealed class OtaSettings
             throw new InvalidDataException("ESP-IDF tools directory does not exist.");
         if(!Regex.IsMatch(Server,@"\A[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*\z"))
             throw new InvalidDataException("Enter the SSH target as username@server.");
+        string python=IdfEnvironment.Resolve(IdfDirectory,ToolsDirectory,PythonEnvironment,
+            Environment.GetEnvironmentVariable("IDF_PYTHON_ENV_PATH"));
         Directory.CreateDirectory(Config.SettingsFolder);
         File.WriteAllText(SettingsPath,JsonSerializer.Serialize(this,new JsonSerializerOptions{WriteIndented=true}));
+        return python;
     }
 }
 public static class FirmwarePublisher
@@ -70,17 +74,23 @@ public static class FirmwarePublisher
     private static string Literal(string s)=>"'"+s.Replace("'","''")+"'";
     public static async Task<FirmwareIdentity> PublishAsync(OtaSettings settings,bool clean)
     {
-        settings.ValidateAndSave();
+        string pythonEnvironment=settings.ValidateAndSave();
         string result=Path.Combine(Config.SettingsFolder,$"publish-{Guid.NewGuid():N}.json");
         string repo=Literal(settings.Repository);
         string idf=Literal(settings.IdfDirectory);
         string publisher=Literal(Path.Combine(settings.Repository,"tools","Publish-Firmware.ps1"));
         string tools=settings.ToolsDirectory.Length>0?$"$env:IDF_TOOLS_PATH={Literal(settings.ToolsDirectory)};":"";
+        string pythonScripts=Literal(Path.Combine(pythonEnvironment,"Scripts"));
+        string pythonSetup=$"$env:IDF_PYTHON_ENV_PATH={Literal(pythonEnvironment)}; "+
+            $"$env:PATH={pythonScripts}+';'+$env:PATH; "+
+            "Write-Host ('Using ESP-IDF Python: '+$env:IDF_PYTHON_ENV_PATH); ";
         // Use a visible interactive console: SSH keys, passphrases and sudo prompts
         // remain in their native tools. Never store or pipe a password.
         string command=
             "$ErrorActionPreference='Stop'; try { "+
-            tools+$"Set-Location -LiteralPath {idf}; . {Literal(Path.Combine(settings.IdfDirectory,"export.ps1"))}; "+
+            tools+pythonSetup+$"Set-Location -LiteralPath {idf}; . {Literal(Path.Combine(settings.IdfDirectory,"export.ps1"))}; "+
+            $"if($env:IDF_PYTHON_ENV_PATH -ne {Literal(pythonEnvironment)}){{throw 'ESP-IDF selected a different Python environment'}}; "+
+            "if(!(Get-Command idf.py -ErrorAction SilentlyContinue)){throw 'ESP-IDF shell activation did not complete'}; "+
             $"Set-Location -LiteralPath {repo}; git pull --ff-only; if($LASTEXITCODE -ne 0){{throw 'Git pull failed'}}; "+
             $"& {publisher} -Server {Literal(settings.Server)} -ResultFile {Literal(result)}"+(clean?" -CleanBuild":"")+
             "; exit 0 } catch { Write-Host $_ -ForegroundColor Red; Read-Host 'Press Enter to close'; exit 1 }";

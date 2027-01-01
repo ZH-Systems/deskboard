@@ -13,7 +13,7 @@ public partial class OtaWindow : Window
         InitializeComponent();bridge=getBridge;
         var settings=OtaSettings.Read();
         RepoBox.Text=settings.Repository;IdfBox.Text=settings.IdfDirectory;
-        ToolsBox.Text=settings.ToolsDirectory;ServerBox.Text=settings.Server;
+        ToolsBox.Text=settings.ToolsDirectory;PythonBox.Text=settings.PythonEnvironment;ServerBox.Text=settings.Server;
         timer.Tick+=(_,_)=>RefreshStatus();
         Loaded+=(_,_)=>{RefreshStatus();timer.Start();};
         Closed+=(_,_)=>timer.Stop();
@@ -28,12 +28,12 @@ public partial class OtaWindow : Window
     }
     private OtaSettings GetSettings()=>new(){
         Repository=RepoBox.Text.Trim(),IdfDirectory=IdfBox.Text.Trim(),
-        ToolsDirectory=ToolsBox.Text.Trim(),Server=ServerBox.Text.Trim()
+        ToolsDirectory=ToolsBox.Text.Trim(),PythonEnvironment=PythonBox.Text.Trim(),Server=ServerBox.Text.Trim()
     };
     private void SetBusy(bool value)
     {
         busy=value;
-        RepoBox.IsEnabled=IdfBox.IsEnabled=ToolsBox.IsEnabled=ServerBox.IsEnabled=CleanBox.IsEnabled=!value;
+        RepoBox.IsEnabled=IdfBox.IsEnabled=ToolsBox.IsEnabled=PythonBox.IsEnabled=ServerBox.IsEnabled=CleanBox.IsEnabled=!value;
         BuildInstallButton.IsEnabled=PublishButton.IsEnabled=!value;RefreshStatus();
     }
     private async Task PerformAsync(bool build,bool install)

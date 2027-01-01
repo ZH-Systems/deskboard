@@ -84,6 +84,7 @@ jobs:
           $tokens=$null; $errors=$null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path tools/Publish-Firmware.ps1).Path,[ref]$tokens,[ref]$errors)
           if($errors){throw ($errors | Out-String)}
+      - run: dotnet run --project windows/tests/IdfEnvironmentTests/IdfEnvironmentTests.csproj -c Release
       - run: dotnet build windows/ZatchBridge/ZatchBridge.csproj -c Release
       - run: python windows/packaging/make-assets.py windows/out/Assets
       - name: MSIX package (unsigned)

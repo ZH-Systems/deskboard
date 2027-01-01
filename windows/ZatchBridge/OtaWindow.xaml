@@ -24,6 +24,8 @@
             <TextBox x:Name="IdfBox"/>
             <TextBlock Text="ESP-IDF tools folder (optional)"/>
             <TextBox x:Name="ToolsBox"/>
+            <TextBlock Text="ESP-IDF Python environment (blank = auto-detect)"/>
+            <TextBox x:Name="PythonBox" ToolTip="Use the folder containing Scripts\python.exe, not the executable itself."/>
             <TextBlock Text="OTA server SSH login (username@host)"/>
             <TextBox x:Name="ServerBox"/>
             <CheckBox x:Name="CleanBox" Content="Clean rebuild (only for troubleshooting)" Foreground="#F1FFF6" Margin="0,2,0,14"/>

@@ -46,6 +46,14 @@ configured firmware clone (e.g. `C:\Dev\deskboard`), ESP-IDF framework directory
 containing export.ps1, tools directory if needed, and SSH target (e.g.
 `zach@192.168.68.66`). The companion remembers these paths, not SSH or sudo passwords.
 
+Companion 1.2.1.0 and newer select an existing Python virtual environment for the
+chosen ESP-IDF major/minor release before running export.ps1. Leave **ESP-IDF
+Python environment** blank to auto-detect a single installed compatible environment.
+If there are multiple compatible environments, run `$env:IDF_PYTHON_ENV_PATH`
+in the previously working ESP-IDF PowerShell and enter that directory in the
+companion (not the python.exe file). This avoids picking the global system
+Python version, and does not install Python or change global environment variables.
+
 Select **Build, publish & install**. The visible PowerShell console initializes
 the existing ESP-IDF installation, fast-forward pulls the configured clone,
 builds with its existing private CA/sdkconfig, and publishes over SSH using the

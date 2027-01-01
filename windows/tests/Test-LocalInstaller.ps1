@@ -15,9 +15,7 @@ try {
     try{[xml]$manifest=$reader.ReadToEnd()}finally{$reader.Dispose()}
     if(-not $zip.GetEntry('Assets/ZatchTray.ico')){throw 'Tray icon missing from package.'}
 }finally{$zip.Dispose()}
-$script:expected=[version]$manifest.Package.Identity.Version
-$script:deployed=$false
-$script:launched=$false
+$global:ZatchInstallerTestState=@{Expected=[version]$manifest.Package.Identity.Version;Deployed=$false;Launched=$false}
 $cert=$null
 $public=Join-Path $env:TEMP ("zatch-test-"+[guid]::NewGuid().ToString('N')+'.cer')
 try {
@@ -27,8 +25,8 @@ try {
 
     function Get-AppxPackage {
         param([string]$Name)
-        if($script:deployed){
-            [pscustomobject]@{Name=$Name;Publisher='CN=Zatch Local Development';Version=$script:expected;PackageFamilyName='Zatch.CommandCentre.Bridge_test'}
+        if($global:ZatchInstallerTestState.Deployed){
+            [pscustomobject]@{Name=$Name;Publisher='CN=Zatch Local Development';Version=$global:ZatchInstallerTestState.Expected;PackageFamilyName='Zatch.CommandCentre.Bridge_test'}
         } else {
             [pscustomobject]@{Name=$Name;Publisher='CN=Zatch Local Development';Version=[version]'1.0.0.0';PackageFamilyName='Zatch.CommandCentre.Bridge_test'}
         }
@@ -39,15 +37,15 @@ try {
         $signed=[System.IO.Compression.ZipFile]::OpenRead($Path)
         try{if(-not $signed.GetEntry('AppxSignature.p7x')){throw 'Installer did not sign package.'}}
         finally{$signed.Dispose()}
-        $script:deployed=$true
+        $global:ZatchInstallerTestState.Deployed=$true
     }
     function Start-Process {
         param($FilePath,$ArgumentList)
         if($FilePath -ne 'explorer.exe' -or $ArgumentList -notlike 'shell:AppsFolder\*!Bridge'){throw 'Unexpected launch target.'}
-        $script:launched=$true
+        $global:ZatchInstallerTestState.Launched=$true
     }
     & $installer
-    if($LASTEXITCODE -ne 0 -or -not $script:deployed -or -not $script:launched){throw 'Installer did not complete simulated deployment and relaunch.'}
+    if($LASTEXITCODE -ne 0 -or -not $global:ZatchInstallerTestState.Deployed -or -not $global:ZatchInstallerTestState.Launched){throw 'Installer did not complete simulated deployment and relaunch.'}
     if((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne $original){throw 'Unsigned artifact was modified.'}
     Write-Host 'PASS: real local certificate selection and MSIX signing; simulated upgrade and launch; original artifact unchanged.'
 } finally {
@@ -56,4 +54,5 @@ try {
         Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $public -ErrorAction SilentlyContinue
+    Remove-Variable -Name ZatchInstallerTestState -Scope Global -ErrorAction SilentlyContinue
 }
